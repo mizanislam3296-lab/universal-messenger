@@ -2,9 +2,9 @@
 """
 Configure freshly generated Android project, permanent release signing,
 all 7 adaptive launcher aliases with instant Android 8-16 refresh,
-CallTaskCleanupService, Android 8-16 screen sharing & speaker routing,
-native Android EditText chat input (Ridmik Bengali space fix),
-and AGP 9+ plugin patches.
+CallTaskCleanupService, Android 8-16 Picture-in-Picture (Auto-PiP),
+screen sharing & speaker routing, native Android EditText chat input
+(Ridmik Bengali space fix), and AGP 9+ plugin patches.
 """
 
 import json
@@ -908,14 +908,6 @@ def write_android_manifest() -> None:
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false" />
-
-        <!-- Android 8 to Android 16 Zego Screen Share Foreground Service -->
-        <service
-            android:name="im.zego.zegoexpress.internal.ZegoScreenCaptureService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection"
-            tools:node="merge" />
     </application>
 
     <queries>
@@ -931,7 +923,7 @@ def write_android_manifest() -> None:
 </manifest>
 """
     (MAIN_DIR / "AndroidManifest.xml").write_text(manifest_content, encoding="utf-8")
-    log("Wrote AndroidManifest.xml with all 7 aliases & Android 8-16 screen share")
+    log("Wrote AndroidManifest.xml with all 7 aliases & PiP support")
 
 
 def write_call_task_cleanup_service_kt() -> None:
@@ -1215,7 +1207,7 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        fun stopZegoScreenCaptureServicesStatic(context: Context) {
+        fun stopScreenCaptureServicesStatic(context: Context) {
             val serviceNames = listOf(
                 "im.zego.zegoexpress.internal.ZegoScreenCaptureService",
                 "im.zego.internal.screencapture.ZegoScreenCaptureService"
@@ -1262,7 +1254,7 @@ class MainActivity : FlutterActivity() {
             val activeCallDocId = prefs.getString("call_doc_id", "") ?: ""
 
             stopActiveRingtoneStatic()
-            stopZegoScreenCaptureServicesStatic(context)
+            stopScreenCaptureServicesStatic(context)
             clearCallNotificationsStatic(context)
 
             try {
@@ -1306,7 +1298,7 @@ class MainActivity : FlutterActivity() {
             mainHandler.postDelayed({
                 try {
                     stopActiveRingtoneStatic()
-                    stopZegoScreenCaptureServicesStatic(context)
+                    stopScreenCaptureServicesStatic(context)
                     clearCallNotificationsStatic(context)
                     activeInstance?.get()?.finishAndRemoveTask()
                 } catch (_: Exception) {
@@ -1337,21 +1329,66 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        suppressPipOnce = false
+        updatePipParams()
+    }
+
+    private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            val shouldAutoEnter = isCallActive && !isScreenSharing && !suppressPipOnce
+            buildPipParams(shouldAutoEnter)?.let { setPictureInPictureParams(it) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun enterCallPipMode(): Boolean {
+        if (!isCallActive || isScreenSharing) {
+            moveTaskToBack(true)
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val params = buildPipParams(true)
+                if (params != null && enterPictureInPictureMode(params)) {
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+        }
+        moveTaskToBack(true)
+        return false
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (suppressPipOnce) {
             suppressPipOnce = false
+            updatePipParams()
             return
         }
-        if (isScreenSharing) {
+        if (isScreenSharing || !isCallActive) {
             return
         }
-        if (isCallActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(9, 16))
-                    .build()
-                enterPictureInPictureMode(params)
+                buildPipParams(true)?.let { enterPictureInPictureMode(it) }
             } catch (_: Exception) {
             }
         }
@@ -1436,13 +1473,14 @@ class MainActivity : FlutterActivity() {
                             .remove("call_doc_id")
                             .apply()
                         isScreenSharing = false
-                        stopZegoScreenCaptureServicesStatic(applicationContext)
+                        stopScreenCaptureServicesStatic(applicationContext)
                         clearCallNotificationsStatic(applicationContext)
                         try {
                             stopService(Intent(this, CallTaskCleanupService::class.java))
                         } catch (_: Exception) {
                         }
                     }
+                    updatePipParams()
                     result.success(true)
                 }
 
@@ -1470,25 +1508,32 @@ class MainActivity : FlutterActivity() {
                     result.success(setCallAudioMode(active))
                 }
 
+                "enterPipMode" -> {
+                    result.success(enterCallPipMode())
+                }
+
                 "setScreenSharing" -> {
                     val active = (call.arguments as? Boolean)
                         ?: call.argument<Boolean>("active")
                         ?: false
                     isScreenSharing = active
                     if (!active) {
-                        stopZegoScreenCaptureServicesStatic(applicationContext)
+                        stopScreenCaptureServicesStatic(applicationContext)
                     }
+                    updatePipParams()
                     result.success(true)
                 }
 
                 "stopScreenShareService" -> {
                     isScreenSharing = false
-                    stopZegoScreenCaptureServicesStatic(applicationContext)
+                    stopScreenCaptureServicesStatic(applicationContext)
+                    updatePipParams()
                     result.success(true)
                 }
 
                 "moveToBackground" -> {
                     suppressPipOnce = true
+                    updatePipParams()
                     moveTaskToBack(true)
                     result.success(true)
                 }
@@ -1505,6 +1550,7 @@ class MainActivity : FlutterActivity() {
 
                 "suppressPipOnce" -> {
                     suppressPipOnce = (call.arguments as? Boolean) ?: true
+                    updatePipParams()
                     result.success(true)
                 }
 
@@ -1939,7 +1985,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         stopActiveRingtoneStatic()
         setCallAudioMode(false)
-        stopZegoScreenCaptureServicesStatic(applicationContext)
+        stopScreenCaptureServicesStatic(applicationContext)
         clearCallNotificationsStatic(applicationContext)
         if (isFinishing) {
             try {
@@ -1952,7 +1998,7 @@ class MainActivity : FlutterActivity() {
 }
 """
     (kt_dir / "MainActivity.kt").write_text(kt_content, encoding="utf-8")
-    log("Wrote MainActivity.kt with all 7 icons & instant launcher refresh")
+    log("Wrote MainActivity.kt with all 7 icons & Android 8-16 Auto-PiP")
 
 
 def main() -> None:
