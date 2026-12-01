@@ -1133,6 +1133,35 @@ class NativeChatInputView(
         }
     }
 
+    private fun isSpaceLike(ch: Char): Boolean {
+        val code = ch.code
+        if (code == 0x200C || code == 0x200D) return false
+        if (code == 10 || code == 13) return false
+        return code == 9 ||
+            code == 11 ||
+            code == 12 ||
+            code == 0x0085 ||
+            code == 0x1680 ||
+            code == 0x180E ||
+            code in 0x2000..0x200B ||
+            code == 0x2028 ||
+            code == 0x2029 ||
+            code == 0x202F ||
+            code == 0x205F ||
+            code == 0x2060 ||
+            code == 0x3000 ||
+            code == 0x3164 ||
+            code == 0x2800 ||
+            code == 0x115F ||
+            code == 0x1160 ||
+            code == 0xFFA0 ||
+            code == 0xFEFF ||
+            code == 0x17B4 ||
+            code == 0x17B5 ||
+            Character.isSpaceChar(ch) ||
+            ch.isWhitespace()
+    }
+
     private fun normalizeSpaces(raw: String): String {
         if (raw.isEmpty()) return raw
         val sb = StringBuilder(raw.length)
@@ -1141,19 +1170,11 @@ class NativeChatInputView(
             when {
                 code == 10 -> sb.append(ch)
                 code == 13 -> {}
-                code == 9 ||
-                    code == 11 ||
-                    code == 12 ||
-                    code == 0x00A0 ||
-                    code == 0x1680 ||
-                    code == 0x180E ||
-                    code in 0x2000..0x200A ||
-                    code == 0x202F ||
-                    code == 0x205F ||
-                    code == 0x3000 ||
-                    Character.isSpaceChar(ch) ||
-                    ch.isWhitespace() -> sb.append(' ')
-                code == 0x200B || code == 0x2060 || code == 0xFEFF -> {}
+                isSpaceLike(ch) -> {
+                    if (sb.isEmpty() || sb[sb.length - 1] != ' ') {
+                        sb.append(' ')
+                    }
+                }
                 else -> sb.append(ch)
             }
         }
