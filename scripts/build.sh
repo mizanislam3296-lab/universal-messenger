@@ -24,10 +24,6 @@ import pathlib, re
 
 file_picker_pat = re.compile(r'await\s+FilePicker\.pickFiles\(([^)]*)\)')
 double_gt_pat = re.compile(r'StreamBuilder<\s*(QuerySnapshot|DocumentSnapshot)\s*>>\s*\(')
-zego_express_imp_pat = re.compile(
-    r"^\s*import\s+'package:zego_express_engine/zego_express_engine\.dart';\s*\n?",
-    flags=re.MULTILINE,
-)
 send_sched_sig_pat = re.compile(
     r'static\s+Future<bool>\s+sendScheduledDoc\s*\([^)]*\)\s*async\s*\{'
 )
@@ -57,17 +53,6 @@ for p in pathlib.Path('lib').rglob('*.dart'):
             r'\1\n  FirebaseMessaging.onBackgroundMessage(universalFcmBackgroundHandler);',
             new_text,
             count=1,
-        )
-
-    if p.name == 'call_screen.dart':
-        prebuilt_imp = "import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';"
-        uikit_imp = "import 'package:zego_uikit/zego_uikit.dart';"
-        if prebuilt_imp in new_text and uikit_imp not in new_text:
-            new_text = new_text.replace(prebuilt_imp, f"{prebuilt_imp}\n{uikit_imp}", 1)
-        new_text = zego_express_imp_pat.sub('', new_text)
-        new_text = new_text.replace(
-            'await ZegoUIKit().startSharingScreen();',
-            'ZegoUIKit().startSharingScreen();',
         )
 
     if p.name == 'settings_screen.dart':
@@ -126,10 +111,19 @@ else
   FCM_B64=""
 fi
 
-echo "==> Step 7: Building verified arm64-v8a release APK (v15.0.0)..."
+RAW_VERSION="$(grep -E '^version:' pubspec.yaml | head -n 1 | sed 's/version://; s/[[:space:]]//g' | tr -d '\r')"
+if [[ "$RAW_VERSION" == *"+"* ]]; then
+  BUILD_NAME="${RAW_VERSION%%+*}"
+  BUILD_NUMBER="${RAW_VERSION##*+}"
+else
+  BUILD_NAME="$RAW_VERSION"
+  BUILD_NUMBER="1"
+fi
+
+echo "==> Step 7: Building verified arm64-v8a release APK (v${BUILD_NAME}+${BUILD_NUMBER})..."
 flutter build apk --release --split-per-abi \
-  --build-name=15.0.0 \
-  --build-number=15 \
+  --build-name="${BUILD_NAME}" \
+  --build-number="${BUILD_NUMBER}" \
   --dart-define="FCM_SA_B64=${FCM_B64}"
 
 echo "==> Step 8: Preparing and verifying Universal-Messenger.apk..."
@@ -153,4 +147,4 @@ else
 fi
 
 ls -lh "$DST_APK"
-echo "==> Build complete: $DST_APK"
+echo "==> Build complete: $DST_APK (v${BUILD_NAME}+${BUILD_NUMBER})"
