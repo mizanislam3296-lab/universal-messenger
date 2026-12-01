@@ -1381,6 +1381,18 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  Future<void> _enterPipOrMinimize() async {
+    if (_isScreenSharing) {
+      await _moveToBackgroundForScreenShare();
+      return;
+    }
+    try {
+      await _nativeChannel.invokeMethod('enterPipMode');
+    } catch (_) {
+      await _moveToBackgroundForScreenShare();
+    }
+  }
+
   Future<void> _stopScreenSharingImmediately() async {
     if (!_isScreenSharing && _screenStream == null) return;
     try {
@@ -1835,7 +1847,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 color: const Color(0xFF222C32).withOpacity(0.88),
                 shape: const CircleBorder(),
                 child: InkWell(
-                  onTap: _moveToBackgroundForScreenShare,
+                  onTap: _enterPipOrMinimize,
                   customBorder: const CircleBorder(),
                   child: const SizedBox(
                     width: 44,
@@ -2080,12 +2092,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final showControls = _controlsShown;
-    final mainRenderer =
-        (_swapViews && _isCameraOn) ? _localRenderer : _remoteRenderer;
-    final pipRenderer =
-        (_swapViews && _isCameraOn) ? _remoteRenderer : _localRenderer;
-    final mainFit = _isRemoteScreenSharing && !_swapViews
+    final screenSize = MediaQuery.sizeOf(context);
+    final isPipMode = screenSize.width < 280 || screenSize.height < 360;
+    final showControls = !isPipMode && _controlsShown;
+
+    final showLocalAsMain =
+        (_swapViews && _isCameraOn) || (!_hasRemoteVideo && _isCameraOn);
+    final mainRenderer = showLocalAsMain ? _localRenderer : _remoteRenderer;
+    final pipRenderer = showLocalAsMain ? _remoteRenderer : _localRenderer;
+    final mainFit = _isRemoteScreenSharing && !showLocalAsMain
         ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
         : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover;
 
@@ -2093,7 +2108,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          _moveToBackgroundForScreenShare();
+          _enterPipOrMinimize();
         }
       },
       child: Scaffold(
@@ -2106,17 +2121,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _toggleControlsVisibility,
+                  onTap: isPipMode ? null : _toggleControlsVisibility,
                   child: Container(
                     color: Colors.black,
                     child: (_hasRemoteVideo || _isCameraOn)
                         ? RTCVideoView(
                             mainRenderer,
                             objectFit: mainFit,
-                            mirror:
-                                (_swapViews && _isCameraOn && _isFrontCamera),
+                            mirror: (showLocalAsMain && _isFrontCamera),
                           )
-                        : Center(child: _buildCenterAvatar()),
+                        : Center(
+                            child: Transform.scale(
+                              scale: isPipMode ? 0.55 : 1.0,
+                              child: _buildCenterAvatar(),
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -2132,8 +2151,28 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                       const CustomPaint(painter: _WhatsAppDoodlePainter()),
                       Center(
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 110),
-                          child: _buildCenterAvatar(),
+                          padding: EdgeInsets.only(bottom: isPipMode ? 0 : 110),
+                          child: isPipMode
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Transform.scale(
+                                      scale: 0.45,
+                                      child: _buildCenterAvatar(),
+                                    ),
+                                    Text(
+                                      widget.otherUserName ?? 'Call',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : _buildCenterAvatar(),
                         ),
                       ),
                     ],
@@ -2141,8 +2180,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 ),
               ),
 
-            // 3. Picture-in-Picture Small Preview (Tap to swap)
-            if (_isCameraOn && _hasRemoteVideo && !_isScreenSharing)
+            // 3. Picture-in-Picture Small Preview (Hidden during OS PiP mode)
+            if (!isPipMode &&
+                _isCameraOn &&
+                _hasRemoteVideo &&
+                !_isScreenSharing)
               Positioned(
                 right: 16,
                 bottom: showControls ? 112 : 28,
@@ -2162,7 +2204,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                         pipRenderer,
                         objectFit:
                             RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                        mirror: (!_swapViews && _isFrontCamera),
+                        mirror: (!showLocalAsMain && _isFrontCamera),
                       ),
                     ),
                   ),
@@ -2170,44 +2212,46 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
               ),
 
             // 4. Smoothly animated Top Bar
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: AnimatedSlide(
-                offset: showControls ? Offset.zero : const Offset(0, -1.2),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeInOut,
-                child: AnimatedOpacity(
-                  opacity: showControls ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 180),
-                  child: IgnorePointer(
-                    ignoring: !showControls,
-                    child: _buildWhatsAppTopBar(),
+            if (!isPipMode)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: AnimatedSlide(
+                  offset: showControls ? Offset.zero : const Offset(0, -1.2),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeInOut,
+                  child: AnimatedOpacity(
+                    opacity: showControls ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: IgnorePointer(
+                      ignoring: !showControls,
+                      child: _buildWhatsAppTopBar(),
+                    ),
                   ),
                 ),
               ),
-            ),
 
             // 5. Smoothly animated 5-button Pill Bar
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: AnimatedSlide(
-                offset: showControls ? Offset.zero : const Offset(0, 1.3),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeInOut,
-                child: AnimatedOpacity(
-                  opacity: showControls ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 180),
-                  child: IgnorePointer(
-                    ignoring: !showControls,
-                    child: _buildWhatsAppControlCard(),
+            if (!isPipMode)
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: AnimatedSlide(
+                  offset: showControls ? Offset.zero : const Offset(0, 1.3),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeInOut,
+                  child: AnimatedOpacity(
+                    opacity: showControls ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: IgnorePointer(
+                      ignoring: !showControls,
+                      child: _buildWhatsAppControlCard(),
+                    ),
                   ),
                 ),
               ),
-            ),
 
             // 6. Local Screen Sharing Overlay
             if (_isScreenSharing)
