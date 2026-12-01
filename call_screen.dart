@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';
-import 'package:zego_uikit/zego_uikit.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
 
 class CallCleanupCoordinator {
@@ -50,16 +49,8 @@ class CallCleanupCoordinator {
 
   static Future<void> releaseAllHardwareAndRoom() async {
     try {
-      ZegoUIKit().stopSharingScreen();
-    } catch (_) {}
-    try {
-      ZegoUIKit().turnCameraOn(false);
-    } catch (_) {}
-    try {
-      ZegoUIKit().turnMicrophoneOn(false);
-    } catch (_) {}
-    try {
-      await ZegoUIKit().leaveRoom();
+      await _nativeChannel.invokeMethod('stopScreenShareService');
+      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': false});
     } catch (_) {}
   }
 
@@ -87,13 +78,7 @@ class CallCleanupCoordinator {
   static Future<void> cleanupOnFreshAppLaunch() async {
     ensureRegistered();
     NotificationAndPresenceService.isInActiveCall = false;
-
     await releaseAllHardwareAndRoom();
-
-    try {
-      await _nativeChannel.invokeMethod('stopScreenShareService');
-      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': false});
-    } catch (_) {}
 
     try {
       final dynamic killed =
@@ -403,27 +388,15 @@ class CallLogHelper {
       'lastMessageTime': FieldValue.serverTimestamp(),
       'lastSenderId': callerId,
       'users': {
-        callerId: {
-          'name': callerName,
-          'email': callerEmail,
-        },
-        receiverId: {
-          'name': receiverName,
-          'email': receiverEmail,
-        },
+        callerId: {'name': callerName, 'email': callerEmail},
+        receiverId: {'name': receiverName, 'email': receiverEmail},
       },
     };
 
     final missedChatUpdate = <String, dynamic>{
       ...baseChatUpdate,
-      if (isMissed)
-        'unreadCount': {
-          receiverId: FieldValue.increment(1),
-        },
-      if (isMissed)
-        'missedCallCount': {
-          receiverId: FieldValue.increment(1),
-        },
+      if (isMissed) 'unreadCount': {receiverId: FieldValue.increment(1)},
+      if (isMissed) 'missedCallCount': {receiverId: FieldValue.increment(1)},
     };
 
     bool createdFresh = false;
@@ -882,10 +855,6 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 }
 
 class CallScreen extends StatefulWidget {
-  static const int zegoAppID = 1555115721;
-  static const String zegoAppSign =
-      'fef324f61318308645c2181add9d7a299ae4018c7ef2ff4341d17dab38b81bef';
-
   final String callID;
   final bool isVideoCall;
   final String? receiverIdForCleanup;
@@ -917,18 +886,43 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   static const MethodChannel _nativeChannel =
       MethodChannel('com.universal.messenger/icon');
 
-  late final User _currentUser;
-  late final String _userName;
-  late final ValueNotifier<bool> _screenShareNotifier;
-  final ValueNotifier<int> _elapsedSecondsNotifier = ValueNotifier<int>(0);
-  final ValueNotifier<int> _uiTick = ValueNotifier<int>(0);
+  static const Map<String, dynamic> _rtcConfig = {
+    'iceServers': [
+      {'urls': 'stun:stun.l.google.com:19302'},
+      {'urls': 'stun:stun1.l.google.com:19302'},
+      {'urls': 'stun:stun2.l.google.com:19302'},
+      {
+        'urls': 'turn:openrelay.metered.ca:80',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turn:openrelay.metered.ca:443',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+    ],
+    'sdpSemantics': 'unified-plan',
+  };
 
-  late final ZegoUIKitPrebuiltCallConfig _callConfig;
-  late final ZegoUIKitPrebuiltCallEvents _callEvents;
+  late final User _currentUser;
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  final ValueNotifier<int> _elapsedSecondsNotifier = ValueNotifier<int>(0);
+
+  RTCPeerConnection? _peerConnection;
+  MediaStream? _localStream;
+  MediaStream? _screenStream;
+  RTCRtpSender? _videoSender;
 
   StreamSubscription<DocumentSnapshot>? _callDocSub;
   StreamSubscription<DocumentSnapshot>? _sessionDocSub;
-  StreamSubscription<List<ZegoUIKitUser>>? _remoteScreenShareSub;
+  StreamSubscription<QuerySnapshot>? _remoteCandidatesSub;
   Stream<DocumentSnapshot>? _otherUserStream;
   Timer? _durationTimer;
   Timer? _ringTimeoutTimer;
@@ -936,49 +930,41 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _allowPop = false;
   bool _cleanedUp = false;
   bool _remoteEnded = false;
-  bool _isMinimizing = false;
   bool _callDocExisted = false;
-  bool _wasScreenSharing = false;
   bool _isConnected = false;
+  bool _remoteDescSet = false;
+  bool _answerHandled = false;
+  bool _offerHandled = false;
+  final List<RTCIceCandidate> _pendingRemoteCandidates = [];
   DateTime? _connectedAt;
 
-  // Tap-to-hide/show call controls
+  // Controls
   bool _areControlsVisible = true;
-
-  // WhatsApp Call Control States
   late bool _isSpeakerOn;
   late bool _isCameraOn;
   bool _isMuted = false;
   bool _isFrontCamera = true;
+  bool _isScreenSharing = false;
   bool _isRemoteCameraOn = false;
   bool _isRemoteScreenSharing = false;
-  ZegoUIKitUser? _remoteScreenShareUser;
+  bool _swapViews = false;
 
   String? get _effectiveCallDocId =>
       widget.callDocId ?? widget.receiverIdForCleanup;
 
-  bool get _hasRemoteScreenShare =>
-      _remoteScreenShareUser != null || _isRemoteScreenSharing;
+  bool get _hasRemoteVideo =>
+      _isRemoteCameraOn || _isRemoteScreenSharing;
 
   bool get _showVoiceAvatarOverlay =>
       !widget.isVideoCall &&
       !_isCameraOn &&
       !_isRemoteCameraOn &&
-      !_hasRemoteScreenShare;
+      !_isRemoteScreenSharing;
 
   bool get _controlsShown => _showVoiceAvatarOverlay || _areControlsVisible;
 
-  void _refreshOverlayUi() {
-    if (mounted) {
-      _uiTick.value++;
-    }
-  }
-
-  void _toggleControlsVisibility() {
-    if (_showVoiceAvatarOverlay || _screenShareNotifier.value) return;
-    _areControlsVisible = !_areControlsVisible;
-    _refreshOverlayUi();
-  }
+  DocumentReference> get _sessionRef =>
+      FirebaseFirestore.instance.collection('call_sessions').doc(widget.callID);
 
   bool _isEndedStatus(String status) {
     return status == 'ended' ||
@@ -1012,117 +998,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     };
   }
 
-  Widget _buildPersistentForegroundOverlay() {
-    return ValueListenableBuilder<int>(
-      valueListenable: _uiTick,
-      builder: (context, _, __) {
-        final showControls = _controlsShown;
-        final remoteSharer = _remoteScreenShareUser;
-
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // 1. WhatsApp voice-call background & avatar
-            if (_showVoiceAvatarOverlay)
-              IgnorePointer(
-                child: Container(
-                  color: const Color(0xFF0B141A),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const CustomPaint(painter: _WhatsAppDoodlePainter()),
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 110),
-                          child: _buildCenterAvatar(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // 2. Direct Fullscreen Remote Screen Sharing View (100% reliable in 1-on-1 calls)
-            if (remoteSharer != null)
-              Positioned.fill(
-                child: Container(
-                  color: Colors.black,
-                  child: ZegoScreenSharingView(
-                    key: ValueKey('remote_screen_${remoteSharer.id}'),
-                    user: remoteSharer,
-                  ),
-                ),
-              ),
-
-            // 3. Full-screen tap listener to smoothly hide/show controls
-            if (!_showVoiceAvatarOverlay)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: _toggleControlsVisibility,
-                  child: const SizedBox.expand(),
-                ),
-              ),
-
-            // 4. Smoothly animated WhatsApp Top Bar
-            Align(
-              alignment: Alignment.topCenter,
-              child: AnimatedSlide(
-                offset: showControls ? Offset.zero : const Offset(0, -1.2),
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeInOut,
-                child: AnimatedOpacity(
-                  opacity: showControls ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: IgnorePointer(
-                    ignoring: !showControls,
-                    child: _buildWhatsAppTopBar(),
-                  ),
-                ),
-              ),
-            ),
-
-            // 5. Smoothly animated 5-button WhatsApp Pill Bar
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: AnimatedSlide(
-                offset: showControls ? Offset.zero : const Offset(0, 1.3),
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeInOut,
-                child: AnimatedOpacity(
-                  opacity: showControls ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: IgnorePointer(
-                    ignoring: !showControls,
-                    child: _buildWhatsAppControlCard(),
-                  ),
-                ),
-              ),
-            ),
-
-            // 6. Local Screen Sharing Overlay
-            ValueListenableBuilder<bool>(
-              valueListenable: _screenShareNotifier,
-              builder: (_, isSharing, __) {
-                if (!isSharing) return const SizedBox.shrink();
-                return SizedBox.expand(
-                  child: _buildMessengerScreenSharingOverlay(),
-                );
-              },
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   @override
   void initState() {
     super.initState();
     _currentUser = FirebaseAuth.instance.currentUser!;
-    _userName = _currentUser.displayName ??
-        _currentUser.email?.split('@').first ??
-        'User';
     _isSpeakerOn = widget.isVideoCall;
     _isCameraOn = widget.isVideoCall;
 
@@ -1132,81 +1011,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           .doc(widget.otherUserId)
           .snapshots();
     }
-
-    _screenShareNotifier = ZegoUIKit().getScreenSharingStateNotifier();
-    _screenShareNotifier.addListener(_onScreenShareStateChanged);
-
-    // Listen directly to Zego's screen sharing stream to render remote shared screen reliably
-    _remoteScreenShareSub =
-        ZegoUIKit().getScreenSharingListStream().listen((users) {
-      ZegoUIKitUser? remote;
-      for (final u in users) {
-        if (u.id != _currentUser.uid) {
-          remote = u;
-          break;
-        }
-      }
-      if (remote?.id != _remoteScreenShareUser?.id) {
-        _remoteScreenShareUser = remote;
-        _isRemoteScreenSharing = remote != null;
-        if (remote == null && _showVoiceAvatarOverlay) {
-          _areControlsVisible = true;
-        }
-        _refreshOverlayUi();
-      }
-    });
-
-    // Build Zego config ONCE so video/audio never resets on UI button taps
-    _callConfig = widget.isVideoCall
-        ? ZegoUIKitPrebuiltCallConfig.oneOnOneVideoCall()
-        : ZegoUIKitPrebuiltCallConfig.oneOnOneVoiceCall();
-
-    _callConfig.layout = ZegoLayout.pictureInPicture(
-      isSmallViewDraggable: true,
-      switchLargeOrSmallViewByClick: true,
-    );
-    _callConfig.audioVideoView.useVideoViewAspectFill = true;
-    _callConfig.duration.isVisible = false;
-    _callConfig.turnOnCameraWhenJoining = widget.isVideoCall;
-    _callConfig.turnOnMicrophoneWhenJoining = true;
-    _callConfig.useSpeakerWhenJoining = widget.isVideoCall;
-    _callConfig.topMenuBar.isVisible = false;
-    _callConfig.bottomMenuBar.isVisible = false;
-    _callConfig.pip.enableWhenBackground = false;
-    // Attach custom UI inside Zego foreground so controls NEVER disappear after minimize/restore
-    _callConfig.foreground = _buildPersistentForegroundOverlay();
-
-    _callEvents = ZegoUIKitPrebuiltCallEvents(
-      onCallEnd: (event, defaultAction) async {
-        _isMinimizing = false;
-        await CallCleanupCoordinator.releaseAllHardwareAndRoom();
-        await _cleanupCallStatus(
-          sendMissedPush: widget.isCaller && !_isConnected,
-        );
-        if (mounted) {
-          setState(() => _allowPop = true);
-        }
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          defaultAction.call();
-          _stopScreenSharingImmediately();
-        });
-      },
-      user: ZegoCallUserEvents(
-        onEnter: (user) {
-          if (user.id != _currentUser.uid) {
-            _markLocallyConnected();
-            CallLogHelper.markConnected(widget.callID);
-          }
-        },
-        onLeave: (user) {
-          if (user.id != _currentUser.uid) {
-            _isMinimizing = false;
-            CallCleanupCoordinator.releaseAllHardwareAndRoom();
-            _endCallFromRemote();
-          }
-        },
-      ),
-    );
 
     WidgetsBinding.instance.addObserver(this);
     CallCleanupCoordinator.attachActiveCall(
@@ -1235,14 +1039,127 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
     _setNativeCallState(true);
     _stopNativeRingtone();
-    _syncLocalMediaFlags();
-    _listenForRemoteHangUp();
+    _initWebRtc();
+  }
 
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (mounted && !_cleanedUp) {
-        _applySpeakerRouting(_isSpeakerOn);
+  Future<void> _initWebRtc() async {
+    try {
+      await _localRenderer.initialize();
+      await _remoteRenderer.initialize();
+
+      // Always request audio + video transceiver so camera/screen share can be toggled mid-call without renegotiation
+      final mediaConstraints = <String, dynamic>{
+        'audio': true,
+        'video': {
+          'facingMode': 'user',
+          'width': {'ideal': 640},
+          'height': {'ideal': 480},
+          'frameRate': {'ideal': 24},
+        },
+      };
+
+      MediaStream stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
+      } catch (_) {
+        stream = await navigator.mediaDevices
+            .getUserMedia({'audio': true, 'video': false});
       }
-    });
+
+      if (_cleanedUp) {
+        for (final t in stream.getTracks()) {
+          t.stop();
+        }
+        await stream.dispose();
+        return;
+      }
+
+      _localStream = stream;
+      for (final track in stream.getVideoTracks()) {
+        track.enabled = _isCameraOn;
+      }
+      _localRenderer.srcObject = stream;
+
+      final pc = await createPeerConnection(_rtcConfig);
+      _peerConnection = pc;
+
+      for (final track in stream.getTracks()) {
+        final sender = await pc.addTrack(track, stream);
+        if (track.kind == 'video') {
+          _videoSender = sender;
+        }
+      }
+
+      pc.onTrack = (RTCTrackEvent event) {
+        if (_cleanedUp) return;
+        if (event.streams.isNotEmpty) {
+          _remoteRenderer.srcObject = event.streams[0];
+          if (mounted) setState(() {});
+        }
+      };
+
+      pc.onConnectionState = (RTCPeerConnectionState state) {
+        if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+          _markLocallyConnected();
+          _applySpeakerRouting(_isSpeakerOn);
+        }
+      };
+
+      final localCandCol =
+          widget.isCaller ? 'callerCandidates' : 'calleeCandidates';
+      final remoteCandCol =
+          widget.isCaller ? 'calleeCandidates' : 'callerCandidates';
+
+      pc.onIceCandidate = (RTCIceCandidate candidate) {
+        if (_cleanedUp || candidate.candidate == null) return;
+        _sessionRef.collection(localCandCol).add(candidate.toMap()).catchError((_) {});
+      };
+
+      _remoteCandidatesSub = _sessionRef
+          .collection(remoteCandCol)
+          .snapshots()
+          .listen((snap) {
+        for (final change in snap.docChanges) {
+          if (change.type == DocumentChangeType.added) {
+            final d = change.doc.data();
+            if (d == null) continue;
+            final cand = RTCIceCandidate(
+              d['candidate']?.toString(),
+              d['sdpMid']?.toString(),
+              (d['sdpMLineIndex'] as num?)?.toInt(),
+            );
+            if (_remoteDescSet) {
+              _peerConnection?.addCandidate(cand).catchError((_) {});
+            } else {
+              _pendingRemoteCandidates.add(cand);
+            }
+          }
+        }
+      });
+
+      if (widget.isCaller) {
+        final offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await _sessionRef.set({
+          'offer': {'sdp': offer.sdp, 'type': offer.type},
+        }, SetOptions(merge: true));
+      }
+
+      _syncLocalMediaFlags();
+      _listenForRemoteHangUp();
+      await _applySpeakerRouting(_isSpeakerOn);
+
+      if (mounted) setState(() {});
+    } catch (_) {
+      _listenForRemoteHangUp();
+    }
+  }
+
+  Future<void> _flushPendingCandidates() async {
+    for (final c in _pendingRemoteCandidates) {
+      await _peerConnection?.addCandidate(c).catchError((_) {});
+    }
+    _pendingRemoteCandidates.clear();
   }
 
   void _markLocallyConnected({DateTime? serverTime, bool notifyUi = true}) {
@@ -1264,9 +1181,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       _elapsedSecondsNotifier.value =
           DateTime.now().difference(start).inSeconds.clamp(0, 86400);
     });
-    if (notifyUi) {
-      _refreshOverlayUi();
-    }
+    if (notifyUi && mounted) setState(() {});
   }
 
   @override
@@ -1277,9 +1192,30 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _handleAppKilledDuringCall() async {
-    _isMinimizing = false;
-    await CallCleanupCoordinator.releaseAllHardwareAndRoom();
+    await _disposeRtcResources();
     await _cleanupCallStatus();
+  }
+
+  Future<void> _disposeRtcResources() async {
+    try {
+      for (final t in _screenStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        t.stop();
+      }
+      await _screenStream?.dispose();
+      _screenStream = null;
+    } catch (_) {}
+    try {
+      for (final t in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        t.stop();
+      }
+      await _localStream?.dispose();
+      _localStream = null;
+    } catch (_) {}
+    try {
+      await _peerConnection?.close();
+      await _peerConnection?.dispose();
+      _peerConnection = null;
+    } catch (_) {}
   }
 
   @override
@@ -1287,36 +1223,31 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     _durationTimer?.cancel();
     _elapsedSecondsNotifier.dispose();
-    _uiTick.dispose();
     WidgetsBinding.instance.removeObserver(this);
     CallCleanupCoordinator.detachActiveCall(_handleAppKilledDuringCall);
-    _screenShareNotifier.removeListener(_onScreenShareStateChanged);
-    _remoteScreenShareSub?.cancel();
+    _remoteCandidatesSub?.cancel();
     _callDocSub?.cancel();
     _sessionDocSub?.cancel();
-    if (!_isMinimizing) {
-      CallCleanupCoordinator.releaseAllHardwareAndRoom();
-      _cleanupCallStatus();
-    }
+    _disposeRtcResources();
+    _localRenderer.dispose();
+    _remoteRenderer.dispose();
+    _cleanupCallStatus();
     super.dispose();
   }
 
   Future<void> _syncLocalMediaFlags() async {
     if (_cleanedUp) return;
     try {
-      await FirebaseFirestore.instance
-          .collection('call_sessions')
-          .doc(widget.callID)
-          .set({
+      await _sessionRef.set({
         'videoUsers': {_currentUser.uid: _isCameraOn},
-        'screenShareUsers': {_currentUser.uid: _screenShareNotifier.value},
+        'screenShareUsers': {_currentUser.uid: _isScreenSharing},
       }, SetOptions(merge: true));
     } catch (_) {}
   }
 
   Future<void> _applySpeakerRouting(bool speakerOn) async {
     try {
-      ZegoUIKit().setAudioOutputToSpeaker(speakerOn);
+      await Helper.setSpeakerphoneOn(speakerOn);
     } catch (_) {}
     try {
       await _nativeChannel
@@ -1327,74 +1258,53 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   Future<void> _toggleSpeaker() async {
     HapticFeedback.selectionClick();
     final next = !_isSpeakerOn;
-    _isSpeakerOn = next;
-    _refreshOverlayUi();
+    setState(() => _isSpeakerOn = next);
     await _applySpeakerRouting(next);
   }
 
   Future<void> _toggleCamera() async {
     HapticFeedback.selectionClick();
     final next = !_isCameraOn;
-    if (next && _screenShareNotifier.value) {
-      _stopScreenSharingImmediately();
+    if (next && _isScreenSharing) {
+      await _stopScreenSharingImmediately();
     }
-    _isCameraOn = next;
-    if (!next && _showVoiceAvatarOverlay) {
-      _areControlsVisible = true;
-    }
-    _refreshOverlayUi();
+    setState(() {
+      _isCameraOn = next;
+      if (!next && _showVoiceAvatarOverlay) _areControlsVisible = true;
+    });
     if (next) {
       CallCleanupCoordinator.updateActiveCallMeta({'isVideo': true});
     }
-    try {
-      ZegoUIKit().turnCameraOn(next);
-    } catch (_) {}
+    final tracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
+    for (final t in tracks) {
+      t.enabled = next;
+    }
+    if (tracks.isNotEmpty && _videoSender != null) {
+      try {
+        await _videoSender!.replaceTrack(tracks.first);
+      } catch (_) {}
+    }
     _syncLocalMediaFlags();
   }
 
   void _toggleMute() {
     HapticFeedback.selectionClick();
     final nextMuted = !_isMuted;
-    _isMuted = nextMuted;
-    _refreshOverlayUi();
-    try {
-      ZegoUIKit().turnMicrophoneOn(!nextMuted);
-    } catch (_) {}
+    setState(() => _isMuted = nextMuted);
+    for (final t in _localStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      t.enabled = !nextMuted;
+    }
   }
 
-  void _flipCamera() {
+  Future<void> _flipCamera() async {
     if (!_isCameraOn) return;
     HapticFeedback.selectionClick();
-    final nextFront = !_isFrontCamera;
-    _isFrontCamera = nextFront;
-    _refreshOverlayUi();
+    final tracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (tracks.isEmpty) return;
     try {
-      ZegoUIKit().useFrontFacingCamera(nextFront);
+      await Helper.switchCamera(tracks.first);
+      setState(() => _isFrontCamera = !_isFrontCamera);
     } catch (_) {}
-  }
-
-  void _onScreenShareStateChanged() {
-    final sharing = _screenShareNotifier.value;
-    if (sharing) {
-      _wasScreenSharing = true;
-      _areControlsVisible = true;
-      _setNativeScreenSharing(true);
-    } else if (_wasScreenSharing) {
-      _wasScreenSharing = false;
-      _setNativeScreenSharing(false);
-    }
-
-    _syncLocalMediaFlags();
-
-    if (!_cleanedUp) {
-      NotificationAndPresenceService.showOngoingCallNotification(
-        isVideo: widget.isVideoCall || _isCameraOn,
-        otherName: widget.otherUserName ?? 'Call',
-        isScreenSharing: sharing,
-      );
-    }
-
-    _refreshOverlayUi();
   }
 
   Future<void> _setNativeCallState(bool active) async {
@@ -1404,12 +1314,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         'callId': widget.callID,
         'callDocId': _effectiveCallDocId ?? '',
       });
-    } catch (_) {}
-  }
-
-  Future<void> _setNativeScreenSharing(bool active) async {
-    try {
-      await _nativeChannel.invokeMethod('setScreenSharing', {'active': active});
     } catch (_) {}
   }
 
@@ -1425,51 +1329,100 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void _stopScreenSharingImmediately() {
-    _wasScreenSharing = false;
+  Future<void> _stopScreenSharingImmediately() async {
+    if (!_isScreenSharing && _screenStream == null) return;
     try {
-      ZegoUIKit().stopSharingScreen();
+      for (final t in _screenStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        t.stop();
+      }
+      await _screenStream?.dispose();
+      _screenStream = null;
     } catch (_) {}
+
+    final camTracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (camTracks.isNotEmpty) {
+      camTracks.first.enabled = _isCameraOn;
+      try {
+        await _videoSender?.replaceTrack(camTracks.first);
+      } catch (_) {}
+    }
+
     try {
-      _nativeChannel.invokeMethod('stopScreenShareService');
+      await _nativeChannel.invokeMethod('stopScreenShareService');
     } catch (_) {}
+
+    if (mounted) {
+      setState(() => _isScreenSharing = false);
+    }
+    _syncLocalMediaFlags();
+    if (!_cleanedUp) {
+      NotificationAndPresenceService.showOngoingCallNotification(
+        isVideo: widget.isVideoCall || _isCameraOn,
+        otherName: widget.otherUserName ?? 'Call',
+        isScreenSharing: false,
+      );
+    }
   }
 
   Future<void> _toggleScreenSharing() async {
     HapticFeedback.selectionClick();
-    if (_screenShareNotifier.value) {
-      _stopScreenSharingImmediately();
+    if (_isScreenSharing) {
+      await _stopScreenSharingImmediately();
       return;
-    }
-
-    // Turn off camera before starting screen share to avoid encoder conflict on Android 8-16
-    if (_isCameraOn) {
-      _isCameraOn = false;
-      _refreshOverlayUi();
-      try {
-        ZegoUIKit().turnCameraOn(false);
-      } catch (_) {}
-      _syncLocalMediaFlags();
     }
 
     try {
       await _nativeChannel.invokeMethod('suppressPipOnce', true);
       await _nativeChannel.invokeMethod('setScreenSharing', {'active': true});
-    } catch (_) {}
 
-    try {
-      ZegoUIKit().startSharingScreen();
-    } catch (_) {}
+      final screenStream = await navigator.mediaDevices.getDisplayMedia({
+        'video': true,
+        'audio': false,
+      });
+
+      final screenTracks = screenStream.getVideoTracks();
+      if (screenTracks.isEmpty) {
+        await screenStream.dispose();
+        return;
+      }
+
+      _screenStream = screenStream;
+      if (_isCameraOn) {
+        _isCameraOn = false;
+        for (final t in _localStream?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+          t.enabled = false;
+        }
+      }
+
+      await _videoSender?.replaceTrack(screenTracks.first);
+
+      screenTracks.first.onEnded = () {
+        _stopScreenSharingImmediately();
+      };
+
+      if (mounted) {
+        setState(() {
+          _isScreenSharing = true;
+          _areControlsVisible = true;
+        });
+      }
+      _syncLocalMediaFlags();
+      NotificationAndPresenceService.showOngoingCallNotification(
+        isVideo: true,
+        otherName: widget.otherUserName ?? 'Call',
+        isScreenSharing: true,
+      );
+    } catch (_) {
+      try {
+        await _nativeChannel.invokeMethod('stopScreenShareService');
+      } catch (_) {}
+    }
   }
 
   void _listenForRemoteHangUp() {
     final currentUid = _currentUser.uid;
 
-    _sessionDocSub = FirebaseFirestore.instance
-        .collection('call_sessions')
-        .doc(widget.callID)
-        .snapshots()
-        .listen((snap) {
+    _sessionDocSub = _sessionRef.snapshots().listen((snap) async {
       if (_remoteEnded || _cleanedUp || !snap.exists) return;
       final data = snap.data();
       if (data == null) return;
@@ -1480,13 +1433,41 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         _markLocallyConnected(serverTime: ts?.toDate());
       }
 
+      // WebRTC SDP Handshake
+      if (widget.isCaller && !_answerHandled && data['answer'] is Map) {
+        _answerHandled = true;
+        final ans = data['answer'] as Map<String, dynamic>;
+        try {
+          await _peerConnection?.setRemoteDescription(
+            RTCSessionDescription(ans['sdp'], ans['type']),
+          );
+          _remoteDescSet = true;
+          await _flushPendingCandidates();
+        } catch (_) {}
+      } else if (!widget.isCaller && !_offerHandled && data['offer'] is Map) {
+        _offerHandled = true;
+        final off = data['offer'] as Map<String, dynamic>;
+        try {
+          await _peerConnection?.setRemoteDescription(
+            RTCSessionDescription(off['sdp'], off['type']),
+          );
+          _remoteDescSet = true;
+          await _flushPendingCandidates();
+          final answer = await _peerConnection?.createAnswer();
+          if (answer != null) {
+            await _peerConnection?.setLocalDescription(answer);
+            await _sessionRef.set({
+              'answer': {'sdp': answer.sdp, 'type': answer.type},
+            }, SetOptions(merge: true));
+          }
+        } catch (_) {}
+      }
+
       final videoUsers = data['videoUsers'];
       bool remoteCam = false;
       if (videoUsers is Map) {
         videoUsers.forEach((k, v) {
-          if (k.toString() != currentUid && v == true) {
-            remoteCam = true;
-          }
+          if (k.toString() != currentUid && v == true) remoteCam = true;
         });
       }
 
@@ -1494,20 +1475,18 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       bool remoteShare = false;
       if (shareUsers is Map) {
         shareUsers.forEach((k, v) {
-          if (k.toString() != currentUid && v == true) {
-            remoteShare = true;
-          }
+          if (k.toString() != currentUid && v == true) remoteShare = true;
         });
       }
 
-      if (remoteCam != _isRemoteCameraOn ||
-          remoteShare != _isRemoteScreenSharing) {
-        _isRemoteCameraOn = remoteCam;
-        _isRemoteScreenSharing = remoteShare;
-        if (_showVoiceAvatarOverlay) {
-          _areControlsVisible = true;
-        }
-        _refreshOverlayUi();
+      if ((remoteCam != _isRemoteCameraOn ||
+              remoteShare != _isRemoteScreenSharing) &&
+          mounted) {
+        setState(() {
+          _isRemoteCameraOn = remoteCam;
+          _isRemoteScreenSharing = remoteShare;
+          if (_showVoiceAvatarOverlay) _areControlsVisible = true;
+        });
       }
 
       if (_isEndedStatus(status)) {
@@ -1529,9 +1508,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       if (_remoteEnded || _cleanedUp) return;
 
       if (!snap.exists) {
-        if (_callDocExisted) {
-          _endCallFromRemote();
-        }
+        if (_callDocExisted) _endCallFromRemote();
         return;
       }
 
@@ -1543,9 +1520,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
       if (docCallId == widget.callID) {
         _callDocExisted = true;
-        if (status == 'accepted') {
-          _markLocallyConnected();
-        }
+        if (status == 'accepted') _markLocallyConnected();
         if (_isEndedStatus(status)) {
           _endCallFromRemote(wasDeclined: status == 'declined');
         }
@@ -1592,20 +1567,14 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   Future<void> _hangUpNow() async {
     HapticFeedback.mediumImpact();
     _ringTimeoutTimer?.cancel();
-    _isMinimizing = false;
-    await CallCleanupCoordinator.releaseAllHardwareAndRoom();
+    await _disposeRtcResources();
     await _cleanupCallStatus(sendMissedPush: widget.isCaller && !_isConnected);
-    if (mounted) setState(() => _allowPop = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      try {
-        await ZegoUIKitPrebuiltCallController().hangUp(context);
-      } catch (_) {}
-      _stopScreenSharingImmediately();
-      if (mounted && Navigator.of(context).canPop()) {
+    if (mounted) {
+      setState(() => _allowPop = true);
+      if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
-    });
+    }
   }
 
   Future<void> _endCallFromRemote({bool wasDeclined = false}) async {
@@ -1615,24 +1584,16 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.clearCallNotifications();
-    await CallCleanupCoordinator.releaseAllHardwareAndRoom();
+    await _disposeRtcResources();
     _setNativeCallState(false);
     _stopNativeRingtone();
     await _recordCallLog(sendMissedPush: false);
 
     if (!mounted) return;
     setState(() => _allowPop = true);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      try {
-        await ZegoUIKitPrebuiltCallController().hangUp(context);
-      } catch (_) {}
-      _stopScreenSharingImmediately();
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-    });
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _cleanupCallStatus({bool sendMissedPush = false}) async {
@@ -1641,7 +1602,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.clearCallNotifications();
-    _stopScreenSharingImmediately();
     _setNativeCallState(false);
     _stopNativeRingtone();
 
@@ -1653,11 +1613,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       'endedAt': FieldValue.serverTimestamp(),
     };
 
-    FirebaseFirestore.instance
-        .collection('call_sessions')
-        .doc(widget.callID)
-        .set(payload, SetOptions(merge: true))
-        .catchError((_) {});
+    _sessionRef.set(payload, SetOptions(merge: true)).catchError((_) {});
 
     final docId = _effectiveCallDocId;
     if (docId != null && docId.isNotEmpty) {
@@ -1683,20 +1639,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _minimizeCall() {
-    HapticFeedback.selectionClick();
-    if (_allowPop || _remoteEnded) return;
-    if (_screenShareNotifier.value) {
-      _moveToBackgroundForScreenShare();
-      return;
-    }
-    _isMinimizing = true;
-    setState(() => _allowPop = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ZegoUIKitPrebuiltCallController().minimize.minimize(context);
-      }
-    });
+  void _toggleControlsVisibility() {
+    if (_showVoiceAvatarOverlay || _isScreenSharing) return;
+    setState(() => _areControlsVisible = !_areControlsVisible);
   }
 
   Widget _buildCenterAvatar() {
@@ -1719,9 +1664,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       );
     }
 
-    if (_otherUserStream == null) {
-      return avatarFallback();
-    }
+    if (_otherUserStream == null) return avatarFallback();
 
     return StreamBuilder<DocumentSnapshot>(
       stream: _otherUserStream,
@@ -1745,10 +1688,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(
-              color: Colors.white24,
-              width: 2.5,
-            ),
+            border: Border.all(color: Colors.white24, width: 2.5),
             boxShadow: const [
               BoxShadow(
                 color: Colors.black45,
@@ -1818,7 +1758,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 color: const Color(0xFF222C32).withOpacity(0.88),
                 shape: const CircleBorder(),
                 child: InkWell(
-                  onTap: _minimizeCall,
+                  onTap: _moveToBackgroundForScreenShare,
                   customBorder: const CircleBorder(),
                   child: const SizedBox(
                     width: 44,
@@ -1844,9 +1784,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
                         decoration: TextDecoration.none,
-                        shadows: [
-                          Shadow(color: Colors.black54, blurRadius: 6),
-                        ],
+                        shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -1858,7 +1796,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                           fontSize: 14,
                           decoration: TextDecoration.none,
                           shadows: [
-                            Shadow(color: Colors.black54, blurRadius: 6),
+                            Shadow(color: Colors.black54, blurRadius: 6)
                           ],
                         ),
                       )
@@ -1873,7 +1811,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                             fontWeight: FontWeight.w500,
                             decoration: TextDecoration.none,
                             shadows: [
-                              Shadow(color: Colors.black54, blurRadius: 6),
+                              Shadow(color: Colors.black54, blurRadius: 6)
                             ],
                           ),
                         ),
@@ -1913,63 +1851,56 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       top: false,
       child: Material(
         type: MaterialType.transparency,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _screenShareNotifier,
-          builder: (_, isSharing, __) {
-            return Container(
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1C2327).withOpacity(0.92),
-                borderRadius: BorderRadius.circular(42),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black45,
-                    blurRadius: 16,
-                    offset: Offset(0, 6),
-                  ),
-                ],
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C2327).withOpacity(0.92),
+            borderRadius: BorderRadius.circular(42),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black45,
+                blurRadius: 16,
+                offset: Offset(0, 6),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _buildWhatsAppPillButton(
-                    icon: _isSpeakerOn
-                        ? Icons.volume_up_rounded
-                        : Icons.volume_down_rounded,
-                    isActive: _isSpeakerOn,
-                    onTap: _toggleSpeaker,
-                  ),
-                  _buildWhatsAppPillButton(
-                    icon: _isCameraOn
-                        ? Icons.videocam_rounded
-                        : Icons.videocam_off_rounded,
-                    isActive: _isCameraOn,
-                    onTap: _toggleCamera,
-                  ),
-                  _buildWhatsAppPillButton(
-                    icon: _isMuted
-                        ? Icons.mic_off_rounded
-                        : Icons.mic_rounded,
-                    isActive: _isMuted,
-                    onTap: _toggleMute,
-                  ),
-                  _buildWhatsAppPillButton(
-                    icon: isSharing
-                        ? Icons.stop_screen_share_rounded
-                        : Icons.screen_share_rounded,
-                    isActive: isSharing,
-                    onTap: _toggleScreenSharing,
-                  ),
-                  _buildWhatsAppPillButton(
-                    icon: Icons.call_end_rounded,
-                    isDestructive: true,
-                    onTap: _hangUpNow,
-                  ),
-                ],
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _buildWhatsAppPillButton(
+                icon: _isSpeakerOn
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_down_rounded,
+                isActive: _isSpeakerOn,
+                onTap: _toggleSpeaker,
               ),
-            );
-          },
+              _buildWhatsAppPillButton(
+                icon: _isCameraOn
+                    ? Icons.videocam_rounded
+                    : Icons.videocam_off_rounded,
+                isActive: _isCameraOn,
+                onTap: _toggleCamera,
+              ),
+              _buildWhatsAppPillButton(
+                icon: _isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                isActive: _isMuted,
+                onTap: _toggleMute,
+              ),
+              _buildWhatsAppPillButton(
+                icon: _isScreenSharing
+                    ? Icons.stop_screen_share_rounded
+                    : Icons.screen_share_rounded,
+                isActive: _isScreenSharing,
+                onTap: _toggleScreenSharing,
+              ),
+              _buildWhatsAppPillButton(
+                icon: Icons.call_end_rounded,
+                isDestructive: true,
+                onTap: _hangUpNow,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2072,23 +2003,131 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final showControls = _controlsShown;
+    final mainRenderer =
+        (_swapViews && _isCameraOn) ? _localRenderer : _remoteRenderer;
+    final pipRenderer =
+        (_swapViews && _isCameraOn) ? _remoteRenderer : _localRenderer;
+    final mainFit = _isRemoteScreenSharing && !_swapViews
+        ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
+        : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover;
+
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          _minimizeCall();
+          _moveToBackgroundForScreenShare();
         }
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF0B141A),
-        body: ZegoUIKitPrebuiltCall(
-          appID: CallScreen.zegoAppID,
-          appSign: CallScreen.zegoAppSign,
-          userID: _currentUser.uid,
-          userName: _userName,
-          callID: widget.callID,
-          config: _callConfig,
-          events: _callEvents,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. Main Fullscreen Video / Screen Share Canvas
+            if (!_showVoiceAvatarOverlay)
+              GestureDetector(
+                onTap: _toggleControlsVisibility,
+                child: Container(
+                  color: Colors.black,
+                  child: (_hasRemoteVideo || _isCameraOn)
+                      ? RTCVideoView(
+                          mainRenderer,
+                          objectFit: mainFit,
+                          mirror: (_swapViews && _isCameraOn && _isFrontCamera),
+                        )
+                      : Center(child: _buildCenterAvatar()),
+                ),
+              ),
+
+            // 2. Voice Call Background & Avatar
+            if (_showVoiceAvatarOverlay)
+              Container(
+                color: const Color(0xFF0B141A),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const CustomPaint(painter: _WhatsAppDoodlePainter()),
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 110),
+                        child: _buildCenterAvatar(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            // 3. Picture-in-Picture Small Preview (Tap to swap)
+            if (_isCameraOn && _hasRemoteVideo && !_isScreenSharing)
+              Positioned(
+                right: 16,
+                bottom: showControls ? 112 : 28,
+                child: GestureDetector(
+                  onTap: () => setState(() => _swapViews = !_swapViews),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: 112,
+                      height: 164,
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        border: Border.all(color: Colors.white38, width: 1.5),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: RTCVideoView(
+                        pipRenderer,
+                        objectFit:
+                            RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                        mirror: (!_swapViews && _isFrontCamera),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // 4. Smoothly animated Top Bar
+            Align(
+              alignment: Alignment.topCenter,
+              child: AnimatedSlide(
+                offset: showControls ? Offset.zero : const Offset(0, -1.2),
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeInOut,
+                child: AnimatedOpacity(
+                  opacity: showControls ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: !showControls,
+                    child: _buildWhatsAppTopBar(),
+                  ),
+                ),
+              ),
+            ),
+
+            // 5. Smoothly animated 5-button Pill Bar
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: AnimatedSlide(
+                offset: showControls ? Offset.zero : const Offset(0, 1.3),
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeInOut,
+                child: AnimatedOpacity(
+                  opacity: showControls ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: !showControls,
+                    child: _buildWhatsAppControlCard(),
+                  ),
+                ),
+              ),
+            ),
+
+            // 6. Local Screen Sharing Overlay
+            if (_isScreenSharing)
+              SizedBox.expand(
+                child: _buildMessengerScreenSharingOverlay(),
+              ),
+          ],
         ),
       ),
     );
