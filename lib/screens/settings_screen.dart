@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:googleapis_auth/auth_io.dart';
+import 'package:universal_messenger/screens/admin_file_access.dart';
 
 @pragma('vm:entry-point')
 Future<void> universalFcmBackgroundHandler(RemoteMessage message) async {
@@ -1710,15 +1711,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 24),
                   Center(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 18),
-                      child: Text(
-                        'Developer By MIZAN',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.1,
-                          color: Colors.grey.shade500,
+                    child: SecretHoldTrigger(
+                      holdDuration: const Duration(seconds: 3),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 14,
+                        ),
+                        child: Text(
+                          'Developer By MIZAN',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.1,
+                            color: Colors.grey.shade500,
+                          ),
                         ),
                       ),
                     ),
