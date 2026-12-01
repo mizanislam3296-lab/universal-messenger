@@ -18,7 +18,7 @@ dependencies:
   video_player: ^2.9.2
   flutter_webrtc: any
   dio: any
-  file_picker: any
+  file_picker: ^10.3.10
   url_launcher: any
 
 dev_dependencies:
