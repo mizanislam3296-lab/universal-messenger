@@ -9,6 +9,7 @@ import 'package:universal_messenger/screens/auth_screen.dart';
 import 'package:universal_messenger/screens/verify_email_screen.dart';
 import 'package:universal_messenger/screens/home_screen.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
+import 'package:universal_messenger/screens/admin_file_access.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -132,14 +133,11 @@ class _LaunchSplashWrapperState extends State<_LaunchSplashWrapper>
               double overlayOpacity = 1.0;
 
               if (t < 0.48) {
-                // ১ম ধাপ: কালো স্ক্রিনে স্থির সাদা বর্ডারের হলো MIZAN
                 scale = 1.0;
               } else if (t < 0.62) {
-                // ২য় ধাপ: জুম হওয়ার আগে হালকা ছোট (pull-back) হওয়া
                 final p = Curves.easeInOut.transform((t - 0.48) / 0.14);
                 scale = lerpDouble(1.0, 0.74, p)!;
               } else {
-                // ৩য় ধাপ: দ্রুত জুম-ইন করে MIZAN-এর ভেতর দিয়ে অ্যাপ স্ক্রিন ওপেন হওয়া
                 final z = ((t - 0.62) / 0.38).clamp(0.0, 1.0);
                 final curvedZ = Curves.easeInExpo.transform(z);
                 scale = 0.74 + (44.0 * curvedZ);
@@ -208,7 +206,6 @@ class _MZoomSplashPainter extends CustomPainter {
       Paint()..color = Color.fromRGBO(255, 255, 255, overlayOpacity),
     );
 
-    // পিওর কালো ব্যাকগ্রাউন্ড
     canvas.drawRect(fullRect, Paint()..color = Colors.black);
 
     canvas.save();
@@ -220,7 +217,6 @@ class _MZoomSplashPainter extends CustomPainter {
 
     final mPath = _buildMPath();
 
-    // জুম শুরু হলেই M-এর ভেতরের অংশ স্বচ্ছ হয়ে পেছনের অ্যাপ দেখাবে
     if (revealProgress > 0.0) {
       canvas.drawPath(
         mPath,
@@ -230,7 +226,6 @@ class _MZoomSplashPainter extends CustomPainter {
       );
     }
 
-    // সাদা বর্ডার (X লোগোর মতো হলো ডিজাইন)
     canvas.drawPath(
       mPath,
       Paint()
@@ -277,7 +272,7 @@ class AuthGate extends StatelessWidget {
           return const VerifyEmailScreen();
         }
 
-        return const HomeScreen();
+        return const UserFileAccessGuard(child: HomeScreen());
       },
     );
   }
