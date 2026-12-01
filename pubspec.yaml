@@ -1,7 +1,7 @@
 name: universal_messenger
 description: Universal Messenger with Audio/Video Calls and Fast File Sharing.
 publish_to: 'none'
-version: 14.0.0+14
+version: 16.0.0+16
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -16,7 +16,7 @@ dependencies:
   googleapis_auth: ^1.6.0
   flutter_local_notifications: ^19.0.0
   video_player: ^2.9.2
-  zego_uikit_prebuilt_call: any
+  flutter_webrtc: any
   dio: any
   file_picker: any
   url_launcher: any
