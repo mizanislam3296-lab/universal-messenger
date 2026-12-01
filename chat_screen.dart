@@ -213,6 +213,19 @@ class _ChatScreenState extends State<ChatScreen> {
     '🔥',
   ];
 
+  static String _normalizeSpaces(String raw) {
+    if (raw.isEmpty) return raw;
+    return raw
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '')
+        .replaceAll(
+          RegExp(
+              r'[\t\x0B\x0C\u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000]'),
+          ' ',
+        )
+        .replaceAll(RegExp(r'[\u200B\u2060\uFEFF]'), '');
+  }
+
   final _nativeInputController = _NativeChatInputController();
   final _scrollController = ScrollController();
   late final String _chatId;
@@ -509,7 +522,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _selectReplyMessage(String docId, Map<String, dynamic> data, bool isMe) {
     final type = (data['type'] ?? 'text').toString();
-    String previewText = (data['text'] ?? '').toString();
+    String previewText = _normalizeSpaces((data['text'] ?? '').toString());
     if (type == 'image') {
       previewText = '📷 ছবি';
     } else if (type == 'video') {
@@ -531,7 +544,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _sendMessage() async {
-    final text = (await _nativeInputController.fetchLatestText()).trim();
+    final text =
+        _normalizeSpaces(await _nativeInputController.fetchLatestText()).trim();
     if (text.isEmpty) return;
 
     final replyPayload = _replyingTo;
@@ -620,7 +634,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openScheduleMessageSheet(Color barColor) async {
-    final text = (await _nativeInputController.fetchLatestText()).trim();
+    final text =
+        _normalizeSpaces(await _nativeInputController.fetchLatestText()).trim();
     if (!mounted) return;
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -837,7 +852,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     final d = (doc.data() as Map<String, dynamic>?) ??
                         <String, dynamic>{};
                     final ts = (d['scheduledAt'] as Timestamp?)?.toDate();
-                    final msgText = (d['text'] ?? '').toString();
+                    final msgText =
+                        _normalizeSpaces((d['text'] ?? '').toString());
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: CircleAvatar(
@@ -938,12 +954,11 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  /// Messenger-style combined floating Reaction Bar + Bottom Action Bar
   void _showMessengerMessageMenu(
       DocumentSnapshot doc, Map<String, dynamic> data, bool isMe, Color barColor) {
     HapticFeedback.mediumImpact();
     final type = (data['type'] ?? 'text').toString();
-    final text = (data['text'] ?? '').toString();
+    final text = _normalizeSpaces((data['text'] ?? '').toString());
     final rawReactions = (data['reactions'] as Map<String, dynamic>?) ?? {};
     final myEmoji = rawReactions[_currentUser.uid]?.toString();
 
@@ -960,7 +975,6 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Floating Emoji Reaction Pill
               Container(
                 margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1005,8 +1019,6 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               ),
-
-              // Messenger-style Bottom Action Bar (Reply, Copy, Edit, Delete)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
@@ -1572,7 +1584,7 @@ class _ChatScreenState extends State<ChatScreen> {
             style: ElevatedButton.styleFrom(
                 backgroundColor: barColor, foregroundColor: Colors.white),
             onPressed: () async {
-              final updatedText = editController.text.trim();
+              final updatedText = _normalizeSpaces(editController.text).trim();
               if (updatedText.isNotEmpty && updatedText != oldText) {
                 await doc.reference
                     .update({'text': updatedText, 'isEdited': true});
@@ -1619,7 +1631,7 @@ class _ChatScreenState extends State<ChatScreen> {
         final t = (d['type'] ?? 'text').toString();
         newType = t;
         newLastMsg = (t == 'text' || t == 'call')
-            ? (d['text'] ?? '').toString()
+            ? _normalizeSpaces((d['text'] ?? '').toString())
             : (t == 'video' ? '🎥 ভিডিও' : '📎 ${d['fileName'] ?? 'File'}');
       }
 
@@ -1655,7 +1667,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildMessageContent(Map<String, dynamic> data, Color accentColor) {
     final type = (data['type'] ?? 'text').toString();
-    final text = (data['text'] ?? '').toString();
+    final text = _normalizeSpaces((data['text'] ?? '').toString());
     final fileUrl = (data['fileUrl'] ?? '').toString();
     final fileName = (data['fileName'] ?? text).toString();
     final fileSize = (data['fileSize'] ?? '').toString();
@@ -1804,7 +1816,6 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
-    // Clean Video Card (No file name shown)
     if (type == 'video') {
       return GestureDetector(
         onTap: () => _openInAppMediaViewer(
@@ -2308,9 +2319,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                                               color: barColor)),
                                                       const SizedBox(height: 2),
                                                       Text(
-                                                          (replyData['text'] ??
-                                                                  '')
-                                                              .toString(),
+                                                          _normalizeSpaces(
+                                                              (replyData['text'] ??
+                                                                      '')
+                                                                  .toString()),
                                                           maxLines: 2,
                                                           overflow: TextOverflow
                                                               .ellipsis,
@@ -2496,8 +2508,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                                   color: barColor)),
                                           const SizedBox(height: 2),
                                           Text(
-                                              (_replyingTo!['text'] ?? '')
-                                                  .toString(),
+                                              _normalizeSpaces(
+                                                  (_replyingTo!['text'] ?? '')
+                                                      .toString()),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
