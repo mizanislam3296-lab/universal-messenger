@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:universal_messenger/screens/auth_screen.dart';
 import 'package:universal_messenger/screens/verify_email_screen.dart';
 import 'package:universal_messenger/screens/home_screen.dart';
@@ -39,24 +40,33 @@ class UniversalMessengerApp extends StatelessWidget {
         return ValueListenableBuilder<Color>(
           valueListenable: AppSettingsController.appThemeColor,
           builder: (context, seedColor, __) {
+            final lightBase = ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: seedColor,
+                brightness: Brightness.light,
+              ),
+              useMaterial3: true,
+            );
+            final darkBase = ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: seedColor,
+                brightness: Brightness.dark,
+              ),
+              useMaterial3: true,
+            );
+
             return MaterialApp(
               navigatorKey: navigatorKey,
               title: 'Universal Messenger',
               debugShowCheckedModeBanner: false,
               themeMode: mode,
-              theme: ThemeData(
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: seedColor,
-                  brightness: Brightness.light,
-                ),
-                useMaterial3: true,
+              theme: lightBase.copyWith(
+                textTheme:
+                    GoogleFonts.notoSansBengaliTextTheme(lightBase.textTheme),
               ),
-              darkTheme: ThemeData(
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: seedColor,
-                  brightness: Brightness.dark,
-                ),
-                useMaterial3: true,
+              darkTheme: darkBase.copyWith(
+                textTheme:
+                    GoogleFonts.notoSansBengaliTextTheme(darkBase.textTheme),
               ),
               home: const AuthGate(),
             );
