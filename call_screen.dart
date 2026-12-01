@@ -575,18 +575,22 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     _handled = true;
     HapticFeedback.mediumImpact();
     NotificationAndPresenceService.stopNativeCallRingtone();
-    await NotificationAndPresenceService.clearCallNotifications();
+    NotificationAndPresenceService.clearCallNotifications();
+
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
 
     final currentUser = FirebaseAuth.instance.currentUser;
-    await FirebaseFirestore.instance
+    FirebaseFirestore.instance
         .collection('calls')
         .doc(widget.callDocId)
         .set({
       'callId': widget.callID,
       'status': 'declined',
-    }, SetOptions(merge: true));
+    }, SetOptions(merge: true)).catchError((_) {});
 
-    await CallLogHelper.finalizeCall(
+    CallLogHelper.finalizeCall(
       callId: widget.callID,
       isVideo: widget.isVideoCall,
       forceMissed: true,
@@ -601,11 +605,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
           currentUser?.displayName ?? currentUser?.email ?? 'User',
       fallbackReceiverEmail: currentUser?.email ?? '',
       fallbackCallDocId: widget.callDocId,
-    );
-
-    if (mounted && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
+    ).catchError((_) {});
   }
 
   @override
@@ -911,12 +911,16 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   };
 
   late final User _currentUser;
+  late final _sessionRef =
+      FirebaseFirestore.instance.collection('call_sessions').doc(widget.callID);
+
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
   final ValueNotifier<int> _elapsedSecondsNotifier = ValueNotifier<int>(0);
 
   RTCPeerConnection? _peerConnection;
   MediaStream? _localStream;
+  MediaStream? _remoteStream;
   MediaStream? _screenStream;
   RTCRtpSender? _videoSender;
 
@@ -930,6 +934,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _allowPop = false;
   bool _cleanedUp = false;
   bool _remoteEnded = false;
+  bool _isHangingUp = false;
   bool _callDocExisted = false;
   bool _isConnected = false;
   bool _remoteDescSet = false;
@@ -962,9 +967,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       !_isRemoteScreenSharing;
 
   bool get _controlsShown => _showVoiceAvatarOverlay || _areControlsVisible;
-
-  DocumentReference> get _sessionRef =>
-      FirebaseFirestore.instance.collection('call_sessions').doc(widget.callID);
 
   bool _isEndedStatus(String status) {
     return status == 'ended' ||
@@ -1047,7 +1049,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       await _localRenderer.initialize();
       await _remoteRenderer.initialize();
 
-      // Always request audio + video transceiver so camera/screen share can be toggled mid-call without renegotiation
       final mediaConstraints = <String, dynamic>{
         'audio': true,
         'video': {
@@ -1066,7 +1067,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             .getUserMedia({'audio': true, 'video': false});
       }
 
-      if (_cleanedUp) {
+      if (_cleanedUp || _isHangingUp) {
         for (final t in stream.getTracks()) {
           t.stop();
         }
@@ -1091,9 +1092,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
 
       pc.onTrack = (RTCTrackEvent event) {
-        if (_cleanedUp) return;
+        if (_cleanedUp || _isHangingUp) return;
         if (event.streams.isNotEmpty) {
-          _remoteRenderer.srcObject = event.streams[0];
+          _remoteStream = event.streams[0];
+          _remoteRenderer.srcObject = _remoteStream;
           if (mounted) setState(() {});
         }
       };
@@ -1111,14 +1113,18 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           widget.isCaller ? 'calleeCandidates' : 'callerCandidates';
 
       pc.onIceCandidate = (RTCIceCandidate candidate) {
-        if (_cleanedUp || candidate.candidate == null) return;
-        _sessionRef.collection(localCandCol).add(candidate.toMap()).catchError((_) {});
+        if (_cleanedUp || _isHangingUp || candidate.candidate == null) return;
+        _sessionRef
+            .collection(localCandCol)
+            .add(candidate.toMap())
+            .catchError((_) {});
       };
 
       _remoteCandidatesSub = _sessionRef
           .collection(remoteCandCol)
           .snapshots()
           .listen((snap) {
+        if (_cleanedUp || _isHangingUp) return;
         for (final change in snap.docChanges) {
           if (change.type == DocumentChangeType.added) {
             final d = change.doc.data();
@@ -1186,35 +1192,81 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.resumed) {
+      if (mounted && !_isHangingUp) {
+        setState(() {
+          _areControlsVisible = true;
+        });
+      }
+    } else if (state == AppLifecycleState.detached) {
       _handleAppKilledDuringCall();
     }
   }
 
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (mounted && !_isHangingUp && !_areControlsVisible) {
+      setState(() {
+        _areControlsVisible = true;
+      });
+    }
+  }
+
   Future<void> _handleAppKilledDuringCall() async {
+    _stopAllMediaSynchronously();
     await _disposeRtcResources();
     await _cleanupCallStatus();
   }
 
-  Future<void> _disposeRtcResources() async {
-    try {
-      for (final t in _screenStream?.getTracks() ?? <MediaStreamTrack>[]) {
-        t.stop();
-      }
-      await _screenStream?.dispose();
-      _screenStream = null;
-    } catch (_) {}
+  void _stopAllMediaSynchronously() {
     try {
       for (final t in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = false;
         t.stop();
       }
-      await _localStream?.dispose();
-      _localStream = null;
     } catch (_) {}
     try {
-      await _peerConnection?.close();
-      await _peerConnection?.dispose();
-      _peerConnection = null;
+      for (final t in _remoteStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = false;
+        t.stop();
+      }
+    } catch (_) {}
+    try {
+      for (final t in _screenStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = false;
+        t.stop();
+      }
+    } catch (_) {}
+    try {
+      _localRenderer.srcObject = null;
+      _remoteRenderer.srcObject = null;
+    } catch (_) {}
+  }
+
+  Future<void> _disposeRtcResources() async {
+    _stopAllMediaSynchronously();
+    final screen = _screenStream;
+    final local = _localStream;
+    final remote = _remoteStream;
+    final pc = _peerConnection;
+    _screenStream = null;
+    _localStream = null;
+    _remoteStream = null;
+    _peerConnection = null;
+
+    try {
+      await screen?.dispose();
+    } catch (_) {}
+    try {
+      await local?.dispose();
+    } catch (_) {}
+    try {
+      await remote?.dispose();
+    } catch (_) {}
+    try {
+      await pc?.close();
+      await pc?.dispose();
     } catch (_) {}
   }
 
@@ -1236,7 +1288,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _syncLocalMediaFlags() async {
-    if (_cleanedUp) return;
+    if (_cleanedUp || _isHangingUp) return;
     try {
       await _sessionRef.set({
         'videoUsers': {_currentUser.uid: _isCameraOn},
@@ -1423,7 +1475,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     final currentUid = _currentUser.uid;
 
     _sessionDocSub = _sessionRef.snapshots().listen((snap) async {
-      if (_remoteEnded || _cleanedUp || !snap.exists) return;
+      if (_remoteEnded || _cleanedUp || _isHangingUp || !snap.exists) return;
       final data = snap.data();
       if (data == null) return;
 
@@ -1439,7 +1491,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         final ans = data['answer'] as Map<String, dynamic>;
         try {
           await _peerConnection?.setRemoteDescription(
-            RTCSessionDescription(ans['sdp'], ans['type']),
+            RTCSessionDescription(
+              ans['sdp']?.toString(),
+              ans['type']?.toString(),
+            ),
           );
           _remoteDescSet = true;
           await _flushPendingCandidates();
@@ -1449,7 +1504,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         final off = data['offer'] as Map<String, dynamic>;
         try {
           await _peerConnection?.setRemoteDescription(
-            RTCSessionDescription(off['sdp'], off['type']),
+            RTCSessionDescription(
+              off['sdp']?.toString(),
+              off['type']?.toString(),
+            ),
           );
           _remoteDescSet = true;
           await _flushPendingCandidates();
@@ -1505,7 +1563,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         .doc(docId)
         .snapshots()
         .listen((snap) {
-      if (_remoteEnded || _cleanedUp) return;
+      if (_remoteEnded || _cleanedUp || _isHangingUp) return;
 
       if (!snap.exists) {
         if (_callDocExisted) _endCallFromRemote();
@@ -1564,36 +1622,55 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _hangUpNow() async {
+  void _hangUpNow() {
+    if (_isHangingUp) return;
+    _isHangingUp = true;
     HapticFeedback.mediumImpact();
     _ringTimeoutTimer?.cancel();
-    await _disposeRtcResources();
-    await _cleanupCallStatus(sendMissedPush: widget.isCaller && !_isConnected);
+    _durationTimer?.cancel();
+
+    _stopAllMediaSynchronously();
+    NotificationAndPresenceService.isInActiveCall = false;
+    NotificationAndPresenceService.stopNativeCallRingtone();
+    NotificationAndPresenceService.clearCallNotifications();
+
     if (mounted) {
-      setState(() => _allowPop = true);
+      _allowPop = true;
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
     }
+
+    unawaited(_disposeRtcResources());
+    unawaited(_cleanupCallStatus(
+      sendMissedPush: widget.isCaller && !_isConnected,
+    ));
   }
 
-  Future<void> _endCallFromRemote({bool wasDeclined = false}) async {
-    if (_remoteEnded) return;
+  void _endCallFromRemote({bool wasDeclined = false}) {
+    if (_remoteEnded || _isHangingUp) return;
     _remoteEnded = true;
+    _isHangingUp = true;
     _cleanedUp = true;
     _ringTimeoutTimer?.cancel();
-    NotificationAndPresenceService.isInActiveCall = false;
-    NotificationAndPresenceService.clearCallNotifications();
-    await _disposeRtcResources();
-    _setNativeCallState(false);
-    _stopNativeRingtone();
-    await _recordCallLog(sendMissedPush: false);
+    _durationTimer?.cancel();
 
-    if (!mounted) return;
-    setState(() => _allowPop = true);
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
+    _stopAllMediaSynchronously();
+    NotificationAndPresenceService.isInActiveCall = false;
+    NotificationAndPresenceService.stopNativeCallRingtone();
+    NotificationAndPresenceService.clearCallNotifications();
+
+    if (mounted) {
+      _allowPop = true;
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     }
+
+    unawaited(_disposeRtcResources());
+    unawaited(_setNativeCallState(false));
+    unawaited(_stopNativeRingtone());
+    unawaited(_recordCallLog(sendMissedPush: false));
   }
 
   Future<void> _cleanupCallStatus({bool sendMissedPush = false}) async {
@@ -2026,35 +2103,41 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           children: [
             // 1. Main Fullscreen Video / Screen Share Canvas
             if (!_showVoiceAvatarOverlay)
-              GestureDetector(
-                onTap: _toggleControlsVisibility,
-                child: Container(
-                  color: Colors.black,
-                  child: (_hasRemoteVideo || _isCameraOn)
-                      ? RTCVideoView(
-                          mainRenderer,
-                          objectFit: mainFit,
-                          mirror: (_swapViews && _isCameraOn && _isFrontCamera),
-                        )
-                      : Center(child: _buildCenterAvatar()),
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _toggleControlsVisibility,
+                  child: Container(
+                    color: Colors.black,
+                    child: (_hasRemoteVideo || _isCameraOn)
+                        ? RTCVideoView(
+                            mainRenderer,
+                            objectFit: mainFit,
+                            mirror:
+                                (_swapViews && _isCameraOn && _isFrontCamera),
+                          )
+                        : Center(child: _buildCenterAvatar()),
+                  ),
                 ),
               ),
 
             // 2. Voice Call Background & Avatar
             if (_showVoiceAvatarOverlay)
-              Container(
-                color: const Color(0xFF0B141A),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    const CustomPaint(painter: _WhatsAppDoodlePainter()),
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 110),
-                        child: _buildCenterAvatar(),
+              Positioned.fill(
+                child: Container(
+                  color: const Color(0xFF0B141A),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const CustomPaint(painter: _WhatsAppDoodlePainter()),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 110),
+                          child: _buildCenterAvatar(),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
 
@@ -2087,15 +2170,17 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
               ),
 
             // 4. Smoothly animated Top Bar
-            Align(
-              alignment: Alignment.topCenter,
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
               child: AnimatedSlide(
                 offset: showControls ? Offset.zero : const Offset(0, -1.2),
-                duration: const Duration(milliseconds: 240),
+                duration: const Duration(milliseconds: 220),
                 curve: Curves.easeInOut,
                 child: AnimatedOpacity(
                   opacity: showControls ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
+                  duration: const Duration(milliseconds: 180),
                   child: IgnorePointer(
                     ignoring: !showControls,
                     child: _buildWhatsAppTopBar(),
@@ -2105,15 +2190,17 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             ),
 
             // 5. Smoothly animated 5-button Pill Bar
-            Align(
-              alignment: Alignment.bottomCenter,
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
               child: AnimatedSlide(
                 offset: showControls ? Offset.zero : const Offset(0, 1.3),
-                duration: const Duration(milliseconds: 240),
+                duration: const Duration(milliseconds: 220),
                 curve: Curves.easeInOut,
                 child: AnimatedOpacity(
                   opacity: showControls ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
+                  duration: const Duration(milliseconds: 180),
                   child: IgnorePointer(
                     ignoring: !showControls,
                     child: _buildWhatsAppControlCard(),
@@ -2124,7 +2211,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
             // 6. Local Screen Sharing Overlay
             if (_isScreenSharing)
-              SizedBox.expand(
+              Positioned.fill(
                 child: _buildMessengerScreenSharingOverlay(),
               ),
           ],
