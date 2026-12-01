@@ -10,6 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:universal_messenger/screens/call_screen.dart';
@@ -723,7 +724,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Text(text,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13)),
+                          style: GoogleFonts.notoSansBengali(fontSize: 13)),
                     ),
                     const SizedBox(height: 12),
                     Wrap(
@@ -861,7 +862,9 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Icon(Icons.schedule,
                               color: barColor, size: 20)),
                       title: Text(msgText,
-                          maxLines: 2, overflow: TextOverflow.ellipsis),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansBengali()),
                       subtitle: Text(
                           ts != null ? _formatDateTime(ts) : 'অপেক্ষমাণ',
                           style: const TextStyle(fontSize: 12)),
@@ -1563,6 +1566,7 @@ class _ChatScreenState extends State<ChatScreen> {
         content: TextField(
           controller: editController,
           autofocus: true,
+          style: GoogleFonts.notoSansBengali(),
           keyboardType: TextInputType.multiline,
           textInputAction: TextInputAction.newline,
           autocorrect: false,
@@ -1735,8 +1739,14 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     if (type == 'text' || fileUrl.isEmpty) {
-      return Text(text,
-          style: const TextStyle(fontSize: 15, color: Colors.black87));
+      return Text(
+        text,
+        style: GoogleFonts.notoSansBengali(
+          fontSize: 15,
+          color: Colors.black87,
+          height: 1.35,
+        ),
+      );
     }
 
     if (type == 'image') {
@@ -2326,8 +2336,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                                           maxLines: 2,
                                                           overflow: TextOverflow
                                                               .ellipsis,
-                                                          style:
-                                                              const TextStyle(
+                                                          style: GoogleFonts
+                                                              .notoSansBengali(
                                                                   fontSize: 12,
                                                                   color: Colors
                                                                       .black54)),
@@ -2513,7 +2523,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                                       .toString()),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
+                                              style: GoogleFonts.notoSansBengali(
                                                   fontSize: 13,
                                                   color: isDark
                                                       ? Colors.white70
