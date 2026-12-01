@@ -4,7 +4,7 @@ Configure freshly generated Android project, permanent release signing,
 all 7 adaptive launcher aliases with instant Android 8-16 refresh,
 CallTaskCleanupService, Android 8-16 Picture-in-Picture (Auto-PiP),
 screen sharing & speaker routing, native Android EditText chat input
-(Ridmik Bengali space fix), and AGP 9+ plugin patches.
+(Ridmik Bengali space & Unicode whitespace normalization), and AGP 9+ plugin patches.
 """
 
 import json
@@ -1055,7 +1055,6 @@ class NativeChatInputView(
             isSingleLine = false
             isVerticalScrollBarEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            // TYPE_TEXT_FLAG_NO_SUGGESTIONS without CAP_SENTENCES fixes Ridmik Bengali space bug
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -1071,7 +1070,7 @@ class NativeChatInputView(
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 if (suppressChangeCallback) return
-                val text = s?.toString() ?: ""
+                val text = normalizeSpaces(s?.toString() ?: "")
                 channel.invokeMethod("onTextChanged", text)
                 reportHeightIfLineCountChanged()
             }
@@ -1095,7 +1094,7 @@ class NativeChatInputView(
                 }
 
                 "setText" -> {
-                    val value = (call.arguments as? String) ?: ""
+                    val value = normalizeSpaces((call.arguments as? String) ?: "")
                     suppressChangeCallback = true
                     editText.setText(value)
                     editText.setSelection(value.length)
@@ -1105,7 +1104,12 @@ class NativeChatInputView(
                 }
 
                 "getText" -> {
-                    result.success(editText.text?.toString() ?: "")
+                    try {
+                        editText.clearComposingText()
+                    } catch (_: Exception) {
+                    }
+                    val text = normalizeSpaces(editText.text?.toString() ?: "")
+                    result.success(text)
                 }
 
                 "setTheme" -> {
@@ -1127,6 +1131,33 @@ class NativeChatInputView(
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun normalizeSpaces(raw: String): String {
+        if (raw.isEmpty()) return raw
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            val code = ch.code
+            when {
+                code == 10 -> sb.append(ch)
+                code == 13 -> {}
+                code == 9 ||
+                    code == 11 ||
+                    code == 12 ||
+                    code == 0x00A0 ||
+                    code == 0x1680 ||
+                    code == 0x180E ||
+                    code in 0x2000..0x200A ||
+                    code == 0x202F ||
+                    code == 0x205F ||
+                    code == 0x3000 ||
+                    Character.isSpaceChar(ch) ||
+                    ch.isWhitespace() -> sb.append(' ')
+                code == 0x200B || code == 0x2060 || code == 0xFEFF -> {}
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
     }
 
     private fun applyThemeColors(isDark: Boolean) {
@@ -1398,7 +1429,6 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         activeInstance = WeakReference(this)
 
-        // Register genuine native Android EditText for Ridmik Bengali typing
         flutterEngine
             .platformViewsController
             .registry
@@ -1451,7 +1481,6 @@ class MainActivity : FlutterActivity() {
                     val callId = call.argument<String>("callId") ?: ""
                     val callDocId = call.argument<String>("callDocId") ?: ""
                     isCallActive = active
-                    // Immediately stop any active ringtone when call connects or ends
                     stopActiveRingtoneStatic()
                     clearCallNotificationsStatic(applicationContext)
                     setCallAudioMode(active)
@@ -1822,14 +1851,12 @@ class MainActivity : FlutterActivity() {
             val pkg = applicationContext.packageName
             val targetComp = ComponentName(pkg, targetClass)
 
-            // 1. Enable target alias first so launcher always has a valid entry
             pm.setComponentEnabledSetting(
                 targetComp,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
 
-            // 2. Disable all other aliases; force launcher refresh on the last one
             val others = ICON_ALIASES.values.filter { it != targetClass }
             others.forEachIndexed { index, aliasClass ->
                 val isLast = index == others.lastIndex
@@ -1998,7 +2025,7 @@ class MainActivity : FlutterActivity() {
 }
 """
     (kt_dir / "MainActivity.kt").write_text(kt_content, encoding="utf-8")
-    log("Wrote MainActivity.kt with all 7 icons & Android 8-16 Auto-PiP")
+    log("Wrote MainActivity.kt with all 7 icons, Auto-PiP & Ridmik Unicode space fix")
 
 
 def main() -> None:
