@@ -132,14 +132,14 @@ class _LaunchSplashWrapperState extends State<_LaunchSplashWrapper>
               double overlayOpacity = 1.0;
 
               if (t < 0.48) {
-                // ১ম ধাপ: কালো স্ক্রিনে স্থির সাদা বর্ডারের হলো M
+                // ১ম ধাপ: কালো স্ক্রিনে স্থির সাদা বর্ডারের হলো MIZAN
                 scale = 1.0;
               } else if (t < 0.62) {
                 // ২য় ধাপ: জুম হওয়ার আগে হালকা ছোট (pull-back) হওয়া
                 final p = Curves.easeInOut.transform((t - 0.48) / 0.14);
                 scale = lerpDouble(1.0, 0.74, p)!;
               } else {
-                // ৩য় ধাপ: দ্রুত জুম-ইন করে M-এর ভেতর দিয়ে অ্যাপ স্ক্রিন ওপেন হওয়া
+                // ৩য় ধাপ: দ্রুত জুম-ইন করে MIZAN-এর ভেতর দিয়ে অ্যাপ স্ক্রিন ওপেন হওয়া
                 final z = ((t - 0.62) / 0.38).clamp(0.0, 1.0);
                 final curvedZ = Curves.easeInExpo.transform(z);
                 scale = 0.74 + (44.0 * curvedZ);
