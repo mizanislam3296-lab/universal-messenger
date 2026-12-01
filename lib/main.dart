@@ -40,18 +40,21 @@ class UniversalMessengerApp extends StatelessWidget {
         return ValueListenableBuilder<Color>(
           valueListenable: AppSettingsController.appThemeColor,
           builder: (context, seedColor, __) {
-            final lightBase = ThemeData(
+            final bengaliFontFamily = GoogleFonts.notoSansBengali().fontFamily;
+            final lightTheme = ThemeData(
               colorScheme: ColorScheme.fromSeed(
                 seedColor: seedColor,
                 brightness: Brightness.light,
               ),
+              fontFamily: bengaliFontFamily,
               useMaterial3: true,
             );
-            final darkBase = ThemeData(
+            final darkTheme = ThemeData(
               colorScheme: ColorScheme.fromSeed(
                 seedColor: seedColor,
                 brightness: Brightness.dark,
               ),
+              fontFamily: bengaliFontFamily,
               useMaterial3: true,
             );
 
@@ -60,14 +63,8 @@ class UniversalMessengerApp extends StatelessWidget {
               title: 'Universal Messenger',
               debugShowCheckedModeBanner: false,
               themeMode: mode,
-              theme: lightBase.copyWith(
-                textTheme:
-                    GoogleFonts.notoSansBengaliTextTheme(lightBase.textTheme),
-              ),
-              darkTheme: darkBase.copyWith(
-                textTheme:
-                    GoogleFonts.notoSansBengaliTextTheme(darkBase.textTheme),
-              ),
+              theme: lightTheme,
+              darkTheme: darkTheme,
               home: const AuthGate(),
             );
           },
