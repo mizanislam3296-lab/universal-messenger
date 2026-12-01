@@ -4,7 +4,8 @@ Configure freshly generated Android project, permanent release signing,
 all 7 adaptive launcher aliases with instant Android 8-16 refresh,
 CallTaskCleanupService, Android 8-16 Picture-in-Picture (Auto-PiP),
 screen sharing & speaker routing, native Android EditText chat input
-(Ridmik Bengali space & Unicode whitespace normalization), and AGP 9+ plugin patches.
+(Ridmik Bengali space & Copy/Cut fix), pure black launch background,
+permission-based Admin Remote File Access (Android 6-16), and AGP 9+ plugin patches.
 """
 
 import json
@@ -592,6 +593,19 @@ def write_file_paths_xml() -> None:
     log("Wrote android/app/src/main/res/xml/file_paths.xml")
 
 
+def write_black_launch_background() -> None:
+    bg_xml = """<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@android:color/black" />
+</layer-list>
+"""
+    for folder in ("drawable", "drawable-v21"):
+        d = MAIN_DIR / "res" / folder
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "launch_background.xml").write_text(bg_xml, encoding="utf-8")
+    log("Configured pure black native launch_background.xml")
+
+
 def write_launcher_icon_resources() -> None:
     """Generate adaptive icons + fallback drawables for all 7 home-screen icon aliases."""
     res_dir = MAIN_DIR / "res"
@@ -753,6 +767,7 @@ def write_android_manifest() -> None:
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
@@ -760,6 +775,7 @@ def write_android_manifest() -> None:
         android:name="${applicationName}"
         android:icon="@drawable/ic_alias_default"
         android:roundIcon="@drawable/ic_alias_default"
+        android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="false">
 
         <activity
@@ -923,7 +939,7 @@ def write_android_manifest() -> None:
 </manifest>
 """
     (MAIN_DIR / "AndroidManifest.xml").write_text(manifest_content, encoding="utf-8")
-    log("Wrote AndroidManifest.xml with all 7 aliases & PiP support")
+    log("Wrote AndroidManifest.xml with all 7 aliases, PiP & storage access permissions")
 
 
 def write_call_task_cleanup_service_kt() -> None:
@@ -963,8 +979,11 @@ def write_main_activity_kt() -> None:
 
     kt_content = """package com.universal.universal_messenger
 
+import android.Manifest
 import android.app.NotificationManager
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
@@ -1004,6 +1023,8 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -1016,6 +1037,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
+import java.util.Locale
 
 class NativeChatInputFactory(
     private val messenger: BinaryMessenger
@@ -1034,7 +1056,29 @@ class NativeChatInputView(
     messenger: BinaryMessenger
 ) : PlatformView {
 
-    private val editText: EditText = EditText(context)
+    private val editText: EditText = object : EditText(context) {
+        override fun onTextContextMenuItem(id: Int): Boolean {
+            if (id == android.R.id.copy || id == android.R.id.cut) {
+                val start = selectionStart.coerceAtLeast(0)
+                val end = selectionEnd.coerceAtLeast(0)
+                if (start != end) {
+                    val min = kotlin.math.min(start, end)
+                    val max = kotlin.math.max(start, end)
+                    val selected = normalizeSpaces(text?.substring(min, max) ?: "")
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("text", selected))
+                    if (id == android.R.id.cut) {
+                        text?.delete(min, max)
+                    }
+                    clearFocus()
+                    requestFocus()
+                    return true
+                }
+            }
+            return super.onTextContextMenuItem(id)
+        }
+    }
+
     private val channel = MethodChannel(messenger, "com.universal.messenger/native_chat_input_$viewId")
     private var lastReportedHeightDp: Double = 44.0
     private var lastLineCount: Int = 1
@@ -1231,6 +1275,8 @@ class MainActivity : FlutterActivity() {
         private const val CALL_PREFS = "universal_call_state"
         private const val CALL_NOTIF_ID = 99001
         private const val CALL_NOTIF_TAG = "universal_incoming_call"
+        private const val REQ_MANAGE_STORAGE = 4401
+        private const val REQ_READ_STORAGE = 4402
         private val ICON_ALIASES = mapOf(
             "default" to "com.universal.universal_messenger.AliasDefault",
             "google" to "com.universal.universal_messenger.AliasGoogle",
@@ -1363,6 +1409,8 @@ class MainActivity : FlutterActivity() {
     private var isCallActive: Boolean = false
     private var isScreenSharing: Boolean = false
     private var suppressPipOnce: Boolean = false
+    private var pendingStoragePermResult: MethodChannel.Result? = null
+    private var awaitingManageStorageReturn: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1385,6 +1433,45 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         suppressPipOnce = false
         updatePipParams()
+        if (awaitingManageStorageReturn) {
+            awaitingManageStorageReturn = false
+            val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                true
+            }
+            pendingStoragePermResult?.success(granted)
+            pendingStoragePermResult = null
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_MANAGE_STORAGE) {
+            awaitingManageStorageReturn = false
+            val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                true
+            }
+            pendingStoragePermResult?.success(granted)
+            pendingStoragePermResult = null
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_READ_STORAGE) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingStoragePermResult?.success(granted)
+            pendingStoragePermResult = null
+        }
     }
 
     private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams? {
@@ -1446,6 +1533,117 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun handleEnsureStorageAccess(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) {
+                result.success(true)
+                return
+            }
+            pendingStoragePermResult?.success(false)
+            pendingStoragePermResult = result
+            awaitingManageStorageReturn = true
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_MANAGE_STORAGE)
+            } catch (_: Exception) {
+                try {
+                    val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(fallback, REQ_MANAGE_STORAGE)
+                } catch (_: Exception) {
+                    awaitingManageStorageReturn = false
+                    pendingStoragePermResult = null
+                    result.success(false)
+                }
+            }
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                result.success(true)
+                return
+            }
+            pendingStoragePermResult?.success(false)
+            pendingStoragePermResult = result
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
+                REQ_READ_STORAGE
+            )
+            return
+        }
+
+        result.success(true)
+    }
+
+    private fun formatByteSize(bytes: Long): String {
+        return when {
+            bytes < 1024L -> "$bytes B"
+            bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+            bytes < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+            else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        }
+    }
+
+    private fun listStorageDirectory(requestedPath: String): Map<String, Any> {
+        val rootDir = Environment.getExternalStorageDirectory()
+        val rootCanonical = try {
+            rootDir.canonicalPath
+        } catch (_: Exception) {
+            rootDir.absolutePath
+        }
+
+        var targetDir = if (requestedPath.isBlank()) rootDir else File(requestedPath)
+        if (!targetDir.exists() || !targetDir.isDirectory) {
+            targetDir = rootDir
+        }
+
+        val targetCanonical = try {
+            targetDir.canonicalPath
+        } catch (_: Exception) {
+            targetDir.absolutePath
+        }
+
+        if (!targetCanonical.startsWith(rootCanonical)) {
+            targetDir = rootDir
+        }
+
+        val parentPath = if (targetDir.absolutePath == rootDir.absolutePath || targetCanonical == rootCanonical) {
+            ""
+        } else {
+            targetDir.parentFile?.absolutePath ?: ""
+        }
+
+        val rawFiles = targetDir.listFiles() ?: emptyArray()
+        val sorted = rawFiles
+            .filter { !it.name.startsWith(".") }
+            .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.US) }))
+            .take(250)
+
+        val items = sorted.map { f ->
+            mapOf(
+                "name" to f.name,
+                "path" to f.absolutePath,
+                "isDir" to f.isDirectory,
+                "size" to if (f.isDirectory) "" else formatByteSize(f.length())
+            )
+        }
+
+        return mapOf(
+            "currentPath" to targetDir.absolutePath,
+            "parentPath" to parentPath,
+            "items" to items
+        )
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         activeInstance = WeakReference(this)
@@ -1463,6 +1661,26 @@ class MainActivity : FlutterActivity() {
 
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "ensureStorageAccess" -> {
+                    handleEnsureStorageAccess(result)
+                }
+
+                "listStorageFiles" -> {
+                    val requestedPath = call.argument<String>("path") ?: ""
+                    Thread {
+                        val listing = try {
+                            listStorageDirectory(requestedPath)
+                        } catch (_: Exception) {
+                            mapOf(
+                                "currentPath" to requestedPath,
+                                "parentPath" to "",
+                                "items" to emptyList>()
+                            )
+                        }
+                        runOnUiThread { result.success(listing) }
+                    }.start()
+                }
+
                 "getAppFilesDir" -> {
                     try {
                         result.success(applicationContext.filesDir.absolutePath)
@@ -2046,7 +2264,7 @@ class MainActivity : FlutterActivity() {
 }
 """
     (kt_dir / "MainActivity.kt").write_text(kt_content, encoding="utf-8")
-    log("Wrote MainActivity.kt with all 7 icons, Auto-PiP & Ridmik Unicode space fix")
+    log("Wrote MainActivity.kt with Admin File Access, Copy/Cut fix, Auto-PiP & Ridmik space fix")
 
 
 def main() -> None:
@@ -2062,6 +2280,7 @@ def main() -> None:
     write_app_build_gradle_kts(app_id)
     copy_google_services()
     write_file_paths_xml()
+    write_black_launch_background()
     write_launcher_icon_resources()
     write_android_manifest()
     write_call_task_cleanup_service_kt()
