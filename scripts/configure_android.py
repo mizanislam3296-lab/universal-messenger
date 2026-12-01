@@ -1629,7 +1629,7 @@ class MainActivity : FlutterActivity() {
             .take(250)
 
         val items = sorted.map { f ->
-            mapOf(
+            mapOf<String, Any>(
                 "name" to f.name,
                 "path" to f.absolutePath,
                 "isDir" to f.isDirectory,
@@ -1637,7 +1637,7 @@ class MainActivity : FlutterActivity() {
             )
         }
 
-        return mapOf(
+        return mapOf<String, Any>(
             "currentPath" to targetDir.absolutePath,
             "parentPath" to parentPath,
             "items" to items
@@ -1668,13 +1668,14 @@ class MainActivity : FlutterActivity() {
                 "listStorageFiles" -> {
                     val requestedPath = call.argument<String>("path") ?: ""
                     Thread {
-                        val listing = try {
+                        val listing: Map<String, Any> = try {
                             listStorageDirectory(requestedPath)
                         } catch (_: Exception) {
-                            mapOf(
+                            val emptyItems: List> = emptyList()
+                            mapOf<String, Any>(
                                 "currentPath" to requestedPath,
                                 "parentPath" to "",
-                                "items" to emptyList>()
+                                "items" to emptyItems
                             )
                         }
                         runOnUiThread { result.success(listing) }
