@@ -5,7 +5,7 @@ all 7 adaptive launcher aliases with instant Android 8-16 refresh,
 CallTaskCleanupService, Android 8-16 Picture-in-Picture (Auto-PiP),
 screen sharing & speaker routing, native Android EditText chat input
 (Ridmik Bengali space & Copy/Cut fix), pure black launch background,
-Admin Remote File Access (Android 6-16 + DualSpace support), and AGP 9+ plugin patches.
+Visual Admin Remote File Access (Thumbnails + Recents + Browse), and AGP 9+ plugin patches.
 """
 
 import json
@@ -993,14 +993,17 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.media.ThumbnailUtils
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -1015,7 +1018,9 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Base64
 import android.util.Rational
+import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -1033,10 +1038,14 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class NativeChatInputFactory(
@@ -1602,6 +1611,193 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun formatFileTime(millis: Long): String {
+        if (millis <= 0L) return ""
+        return try {
+            val now = Calendar.getInstance()
+            val target = Calendar.getInstance().apply { timeInMillis = millis }
+            val sameDay = now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+            val pattern = if (sameDay) "h:mm a" else "dd MMM, h:mm a"
+            SimpleDateFormat(pattern, Locale.US).format(Date(millis))
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun bitmapToBase64(bmp: Bitmap, quality: Int, asPng: Boolean = false): String {
+        return try {
+            val baos = ByteArrayOutputStream()
+            val fmt = if (asPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            bmp.compress(fmt, quality, baos)
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun createFileThumbnailBase64(file: File): String {
+        if (file.isDirectory || !file.exists() || file.length() <= 0L) return ""
+        val lower = file.name.lowercase(Locale.US)
+        try {
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                lower.endsWith(".png") || lower.endsWith(".webp") ||
+                lower.endsWith(".gif") || lower.endsWith(".bmp")
+            ) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+                var sample = 1
+                while ((bounds.outWidth / sample) > 220 && (bounds.outHeight / sample) > 220) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return ""
+                val thumb = ThumbnailUtils.extractThumbnail(
+                    decoded,
+                    88,
+                    88,
+                    ThumbnailUtils.OPTIONS_RECYCLE_INPUT
+                ) ?: return ""
+                val out = bitmapToBase64(thumb, 58, false)
+                thumb.recycle()
+                return out
+            }
+
+            if (lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
+                lower.endsWith(".mov") || lower.endsWith(".3gp") ||
+                lower.endsWith(".webm") || lower.endsWith(".avi")
+            ) {
+                var rawThumb: Bitmap? = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        rawThumb = ThumbnailUtils.createVideoThumbnail(file, Size(96, 96), null)
+                    } catch (_: Throwable) {
+                    }
+                } else {
+                    try {
+                        @Suppress("DEPRECATION")
+                        rawThumb = ThumbnailUtils.createVideoThumbnail(
+                            file.absolutePath,
+                            MediaStore.Images.Thumbnails.MINI_KIND
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
+                if (rawThumb == null) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(file.absolutePath)
+                        rawThumb = retriever.getFrameAtTime(500000L)
+                    } catch (_: Throwable) {
+                    } finally {
+                        try {
+                            retriever.release()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val bmp = rawThumb ?: return ""
+                val thumb = ThumbnailUtils.extractThumbnail(
+                    bmp,
+                    88,
+                    88,
+                    ThumbnailUtils.OPTIONS_RECYCLE_INPUT
+                ) ?: return ""
+                val out = bitmapToBase64(thumb, 55, false)
+                thumb.recycle()
+                return out
+            }
+
+            if (lower.endsWith(".apk")) {
+                @Suppress("DEPRECATION")
+                val pkgInfo = packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return ""
+                val appInfo = pkgInfo.applicationInfo ?: return ""
+                appInfo.sourceDir = file.absolutePath
+                appInfo.publicSourceDir = file.absolutePath
+                val drawable = appInfo.loadIcon(packageManager) ?: return ""
+                val bmp = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, 72, 72)
+                drawable.draw(canvas)
+                val out = bitmapToBase64(bmp, 80, true)
+                bmp.recycle()
+                return out
+            }
+        } catch (_: Throwable) {
+        }
+        return ""
+    }
+
+    private fun buildFileItemsWithThumbnails(files: List<File>): ArrayList<Any> {
+        val items = ArrayList<Any>()
+        var totalThumbChars = 0
+        val maxThumbChars = 420000
+
+        for (f in files) {
+            var thumb = ""
+            if (!f.isDirectory && totalThumbChars < maxThumbChars) {
+                thumb = createFileThumbnailBase64(f)
+                if (thumb.isNotEmpty()) {
+                    if (totalThumbChars + thumb.length <= maxThumbChars) {
+                        totalThumbChars += thumb.length
+                    } else {
+                        thumb = ""
+                    }
+                }
+            }
+            val entry = mapOf<String, Any>(
+                "name" to f.name,
+                "path" to f.absolutePath,
+                "isDir" to f.isDirectory,
+                "size" to if (f.isDirectory) "" else formatByteSize(f.length()),
+                "time" to if (f.isDirectory) "" else formatFileTime(f.lastModified()),
+                "thumb" to thumb
+            )
+            items.add(entry)
+        }
+        return items
+    }
+
+    private fun collectRecentFilesRecursive(dir: File, depth: Int, out: ArrayList<File>) {
+        if (depth > 3 || out.size >= 1500) return
+        val children = dir.listFiles() ?: return
+        for (f in children) {
+            val name = f.name
+            if (name.startsWith(".")) continue
+            if (f.isDirectory) {
+                if (depth == 0 && name.equals("Android", ignoreCase = true)) {
+                    val waMedia = File(f, "media/com.whatsapp/WhatsApp/Media")
+                    if (waMedia.exists() && waMedia.isDirectory) {
+                        collectRecentFilesRecursive(waMedia, depth + 2, out)
+                    }
+                    continue
+                }
+                collectRecentFilesRecursive(f, depth + 1, out)
+            } else if (f.isFile && f.length() > 0L) {
+                out.add(f)
+            }
+        }
+    }
+
+    private fun listRecentStorageFiles(): Map<String, Any> {
+        val rootDir = Environment.getExternalStorageDirectory()
+        val found = ArrayList<File>()
+        collectRecentFilesRecursive(rootDir, 0, found)
+        val sorted = found
+            .sortedByDescending { it.lastModified() }
+            .take(55)
+        val items = buildFileItemsWithThumbnails(sorted)
+        return mapOf<String, Any>(
+            "currentPath" to "Recents",
+            "parentPath" to "",
+            "items" to items
+        )
+    }
+
     private fun listStorageDirectory(requestedPath: String): Map<String, Any> {
         val rootDir = Environment.getExternalStorageDirectory()
         val rootCanonical = try {
@@ -1642,19 +1838,15 @@ class MainActivity : FlutterActivity() {
             emptyList()
         }
 
-        val sorted = fileList
-            .filter { !it.name.startsWith(".") }
-            .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.US) }))
-            .take(250)
+        val dirs = fileList
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .sortedBy { it.name.lowercase(Locale.US) }
+        val files = fileList
+            .filter { !it.isDirectory && !it.name.startsWith(".") }
+            .sortedByDescending { it.lastModified() }
 
-        val items = sorted.map { f ->
-            mapOf<String, Any>(
-                "name" to f.name,
-                "path" to f.absolutePath,
-                "isDir" to f.isDirectory,
-                "size" to if (f.isDirectory) "" else formatByteSize(f.length())
-            )
-        }
+        val combined = (dirs + files).take(110)
+        val items = buildFileItemsWithThumbnails(combined)
 
         return mapOf<String, Any>(
             "currentPath" to targetDir.absolutePath,
@@ -1682,6 +1874,22 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "ensureStorageAccess" -> {
                     handleEnsureStorageAccess(result)
+                }
+
+                "listRecentFiles" -> {
+                    Thread {
+                        val listing: Map<String, Any> = try {
+                            listRecentStorageFiles()
+                        } catch (_: Exception) {
+                            val emptyItems = emptyList<Any>()
+                            mapOf<String, Any>(
+                                "currentPath" to "Recents",
+                                "parentPath" to "",
+                                "items" to emptyItems
+                            )
+                        }
+                        runOnUiThread { result.success(listing) }
+                    }.start()
                 }
 
                 "listStorageFiles" -> {
@@ -2284,7 +2492,7 @@ class MainActivity : FlutterActivity() {
 }
 """
     (kt_dir / "MainActivity.kt").write_text(kt_content, encoding="utf-8")
-    log("Wrote MainActivity.kt with Admin File Access, DualSpace support & Copy/Cut fix")
+    log("Wrote MainActivity.kt with Visual Thumbnails, Recents, Browse & Copy/Cut fix")
 
 
 def main() -> None:
