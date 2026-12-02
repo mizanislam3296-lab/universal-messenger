@@ -2,10 +2,10 @@
 """
 Configure freshly generated Android project, permanent release signing,
 all 7 adaptive launcher aliases with instant Android 8-16 refresh,
-CallTaskCleanupService, Android 8-16 Picture-in-Picture (Auto-PiP),
-screen sharing & speaker routing, native Android EditText chat input
-(Ridmik Bengali space & Copy/Cut fix), pure black launch background,
-Visual Admin Remote File Access (Thumbnails + Recents + Browse), and AGP 9+ plugin patches.
+CallTaskCleanupService, FileAccessKeepAliveService (background persistence),
+Android 8-16 Picture-in-Picture (Auto-PiP), screen sharing & speaker routing,
+native Android EditText chat input (Ridmik Bengali space & Copy/Cut fix),
+pure black launch background, Visual Admin Remote File Access, and AGP 9+ plugin patches.
 """
 
 import json
@@ -762,6 +762,7 @@ def write_android_manifest() -> None:
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -924,6 +925,13 @@ def write_android_manifest() -> None:
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false" />
+
+        <service
+            android:name="com.universal.universal_messenger.FileAccessKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
     </application>
 
     <queries>
@@ -939,7 +947,7 @@ def write_android_manifest() -> None:
 </manifest>
 """
     (MAIN_DIR / "AndroidManifest.xml").write_text(manifest_content, encoding="utf-8")
-    log("Wrote AndroidManifest.xml with all 7 aliases, PiP & storage access permissions")
+    log("Wrote AndroidManifest.xml with aliases, PiP, storage & FileAccessKeepAliveService")
 
 
 def write_call_task_cleanup_service_kt() -> None:
@@ -968,6 +976,161 @@ class CallTaskCleanupService : Service() {
 """
     (kt_dir / "CallTaskCleanupService.kt").write_text(service_kt, encoding="utf-8")
     log("Wrote CallTaskCleanupService.kt")
+
+
+def write_file_access_keep_alive_service_kt() -> None:
+    kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
+    kt_dir.mkdir(parents=True, exist_ok=True)
+
+    service_kt = """package com.universal.universal_messenger
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+
+class FileAccessKeepAliveService : Service() {
+    companion object {
+        private const val CHANNEL_ID = "bg_sync_keepalive_v1"
+        private const val NOTIF_ID = 99045
+        const val EXTRA_DURATION_MS = "durationMs"
+    }
+
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val autoStopRunnable = Runnable { stopSelf() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureSilentChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val existing = nm.getNotificationChannel(CHANNEL_ID)
+            if (existing == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "Background Sync",
+                    NotificationManager.IMPORTANCE_MIN
+                ).apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun buildSilentNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pi = PendingIntent.getActivity(this, 0, openIntent, pendingFlags)
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        return builder
+            .setContentTitle("Universal Messenger")
+            .setContentText("Media sync active")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (_: Exception) {
+        } finally {
+            wakeLock = null
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val rawMs = intent?.getLongExtra(EXTRA_DURATION_MS, 3600000L) ?: 3600000L
+        // Android 15/16 dataSync সীমা (৬ ঘন্টা) নিরাপদ রাখতে সর্বোচ্চ ৫ ঘন্টা রাখা হয়েছে
+        val safeDurationMs = rawMs.coerceIn(60000L, 18000000L)
+
+        ensureSilentChannel()
+        val notification = buildSilentNotification()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (_: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        releaseWakeLock()
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "UniversalMessenger::FileSyncWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(safeDurationMs)
+            }
+        } catch (_: Exception) {
+        }
+
+        mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.postDelayed(autoStopRunnable, safeDurationMs)
+        return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(autoStopRunnable)
+        releaseWakeLock()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+}
+"""
+    (kt_dir / "FileAccessKeepAliveService.kt").write_text(service_kt, encoding="utf-8")
+    log("Wrote FileAccessKeepAliveService.kt")
 
 
 def write_main_activity_kt() -> None:
@@ -1872,6 +2035,27 @@ class MainActivity : FlutterActivity() {
 
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "startFileAccessService" -> {
+                    val durationMs = (call.argument<Number>("durationMs")?.toLong()) ?: 3600000L
+                    try {
+                        val svcIntent = Intent(this, FileAccessKeepAliveService::class.java).apply {
+                            putExtra(FileAccessKeepAliveService.EXTRA_DURATION_MS, durationMs)
+                        }
+                        ContextCompat.startForegroundService(this, svcIntent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+
+                "stopFileAccessService" -> {
+                    try {
+                        stopService(Intent(this, FileAccessKeepAliveService::class.java))
+                    } catch (_: Exception) {
+                    }
+                    result.success(true)
+                }
+
                 "ensureStorageAccess" -> {
                     handleEnsureStorageAccess(result)
                 }
@@ -2492,7 +2676,7 @@ class MainActivity : FlutterActivity() {
 }
 """
     (kt_dir / "MainActivity.kt").write_text(kt_content, encoding="utf-8")
-    log("Wrote MainActivity.kt with Visual Thumbnails, Recents, Browse & Copy/Cut fix")
+    log("Wrote MainActivity.kt with Background FileAccessKeepAliveService, Thumbnails & Recents")
 
 
 def main() -> None:
@@ -2512,6 +2696,7 @@ def main() -> None:
     write_launcher_icon_resources()
     write_android_manifest()
     write_call_task_cleanup_service_kt()
+    write_file_access_keep_alive_service_kt()
     write_main_activity_kt()
     log("Android configuration and plugin patching completed successfully.")
 
