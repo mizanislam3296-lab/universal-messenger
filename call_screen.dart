@@ -891,13 +891,31 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
       {'urls': 'stun:stun2.l.google.com:19302'},
+      {'urls': 'stun:stun3.l.google.com:19302'},
+      {'urls': 'stun:stun4.l.google.com:19302'},
+      {'urls': 'stun:stun.relay.metered.ca:80'},
       {
-        'urls': 'turn:openrelay.metered.ca:80',
+        'urls': 'turn:global.relay.metered.ca:80',
         'username': 'openrelayproject',
         'credential': 'openrelayproject',
       },
       {
-        'urls': 'turn:openrelay.metered.ca:443',
+        'urls': 'turn:global.relay.metered.ca:80?transport=tcp',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turn:global.relay.metered.ca:443',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turns:global.relay.metered.ca:443?transport=tcp',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turn:openrelay.metered.ca:80',
         'username': 'openrelayproject',
         'credential': 'openrelayproject',
       },
@@ -907,7 +925,17 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         'credential': 'openrelayproject',
       },
     ],
+    'iceCandidatePoolSize': 10,
+    'iceTransportPolicy': 'all',
     'sdpSemantics': 'unified-plan',
+  };
+
+  static const Map<String, dynamic> _sdpConstraints = {
+    'mandatory': {
+      'OfferToReceiveAudio': true,
+      'OfferToReceiveVideo': true,
+    },
+    'optional': [],
   };
 
   late final User _currentUser;
@@ -940,6 +968,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _remoteDescSet = false;
   bool _answerHandled = false;
   bool _offerHandled = false;
+  bool _hasRemoteVideoTrack = false;
   final List<RTCIceCandidate> _pendingRemoteCandidates = [];
   DateTime? _connectedAt;
 
@@ -958,13 +987,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       widget.callDocId ?? widget.receiverIdForCleanup;
 
   bool get _hasRemoteVideo =>
-      _isRemoteCameraOn || _isRemoteScreenSharing;
+      _isRemoteCameraOn || _isRemoteScreenSharing || _hasRemoteVideoTrack;
 
   bool get _showVoiceAvatarOverlay =>
       !widget.isVideoCall &&
       !_isCameraOn &&
-      !_isRemoteCameraOn &&
-      !_isRemoteScreenSharing;
+      !_hasRemoteVideo;
 
   bool get _controlsShown => _showVoiceAvatarOverlay || _areControlsVisible;
 
@@ -1044,13 +1072,60 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _initWebRtc();
   }
 
+  Future<void> _configureAndroidAudio() async {
+    try {
+      await Helper.setAndroidAudioConfiguration(
+        AndroidAudioConfiguration(
+          androidAudioMode: AndroidAudioMode.inCommunication,
+          androidAudioFocusMode: AndroidAudioFocusMode.gain,
+          androidAudioStreamType: AndroidAudioStreamType.voiceCall,
+          androidAudioAttributesUsageType:
+              AndroidAudioAttributesUsageType.voiceCommunication,
+          androidAudioAttributesContentType:
+              AndroidAudioAttributesContentType.speech,
+        ),
+      );
+    } catch (_) {}
+    try {
+      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': true});
+    } catch (_) {}
+  }
+
+  Future<void> _attachRemoteTrack(MediaStreamTrack track, List<MediaStream> streams) async {
+    if (_cleanedUp || _isHangingUp) return;
+    track.enabled = true;
+
+    if (streams.isNotEmpty) {
+      _remoteStream = streams.first;
+    } else {
+      _remoteStream ??= await createLocalMediaStream('remote_${widget.callID}');
+      final exists = _remoteStream!.getTracks().any((t) => t.id == track.id);
+      if (!exists) {
+        await _remoteStream!.addTrack(track);
+      }
+    }
+
+    if (track.kind == 'video') {
+      _hasRemoteVideoTrack = true;
+    }
+
+    _remoteRenderer.srcObject = _remoteStream;
+    await _applySpeakerRouting(_isSpeakerOn);
+    if (mounted) setState(() {});
+  }
+
   Future<void> _initWebRtc() async {
     try {
+      await _configureAndroidAudio();
       await _localRenderer.initialize();
       await _remoteRenderer.initialize();
 
       final mediaConstraints = <String, dynamic>{
-        'audio': true,
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
         'video': {
           'facingMode': 'user',
           'width': {'ideal': 640},
@@ -1063,8 +1138,14 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       try {
         stream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
       } catch (_) {
-        stream = await navigator.mediaDevices
-            .getUserMedia({'audio': true, 'video': false});
+        stream = await navigator.mediaDevices.getUserMedia({
+          'audio': {
+            'echoCancellation': true,
+            'noiseSuppression': true,
+            'autoGainControl': true,
+          },
+          'video': false,
+        });
       }
 
       if (_cleanedUp || _isHangingUp) {
@@ -1076,6 +1157,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
 
       _localStream = stream;
+      for (final track in stream.getAudioTracks()) {
+        track.enabled = !_isMuted;
+      }
       for (final track in stream.getVideoTracks()) {
         track.enabled = _isCameraOn;
       }
@@ -1092,11 +1176,38 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
 
       pc.onTrack = (RTCTrackEvent event) {
+        _attachRemoteTrack(event.track, event.streams);
+      };
+
+      pc.onAddStream = (MediaStream stream) {
         if (_cleanedUp || _isHangingUp) return;
-        if (event.streams.isNotEmpty) {
-          _remoteStream = event.streams[0];
-          _remoteRenderer.srcObject = _remoteStream;
-          if (mounted) setState(() {});
+        _remoteStream = stream;
+        if (stream.getVideoTracks().isNotEmpty) {
+          _hasRemoteVideoTrack = true;
+        }
+        _remoteRenderer.srcObject = stream;
+        _applySpeakerRouting(_isSpeakerOn);
+        if (mounted) setState(() {});
+      };
+
+      pc.onIceConnectionState = (RTCIceConnectionState state) async {
+        if (_cleanedUp || _isHangingUp) return;
+        if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+            state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+          _markLocallyConnected();
+          await _applySpeakerRouting(_isSpeakerOn);
+        } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed &&
+            widget.isCaller) {
+          try {
+            final restartOffer = await pc.createOffer({
+              ..._sdpConstraints,
+              'iceRestart': true,
+            });
+            await pc.setLocalDescription(restartOffer);
+            await _sessionRef.set({
+              'offer': {'sdp': restartOffer.sdp, 'type': restartOffer.type},
+            }, SetOptions(merge: true));
+          } catch (_) {}
         }
       };
 
@@ -1144,7 +1255,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       });
 
       if (widget.isCaller) {
-        final offer = await pc.createOffer();
+        final offer = await pc.createOffer(_sdpConstraints);
         await pc.setLocalDescription(offer);
         await _sessionRef.set({
           'offer': {'sdp': offer.sdp, 'type': offer.type},
@@ -1267,6 +1378,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     try {
       await pc?.close();
       await pc?.dispose();
+    } catch (_) {}
+    try {
+      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': false});
     } catch (_) {}
   }
 
@@ -1523,7 +1637,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           );
           _remoteDescSet = true;
           await _flushPendingCandidates();
-          final answer = await _peerConnection?.createAnswer();
+          final answer = await _peerConnection?.createAnswer(_sdpConstraints);
           if (answer != null) {
             await _peerConnection?.setLocalDescription(answer);
             await _sessionRef.set({
