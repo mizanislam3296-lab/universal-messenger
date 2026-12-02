@@ -56,6 +56,20 @@ class AdminFileAccessConfig {
   static bool isApkFile(String fileName) {
     return fileName.toLowerCase().endsWith('.apk');
   }
+
+  static String formatRemaining(int remainingMs) {
+    if (remainingMs <= 0) return '00:00';
+    final totalSec = remainingMs ~/ 1000;
+    final hours = totalSec ~/ 3600;
+    final mins = (totalSec % 3600) ~/ 60;
+    final secs = totalSec % 60;
+    final mm = mins.toString().padLeft(2, '0');
+    final ss = secs.toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '${hours}h ${mm}m';
+    }
+    return '$mm:$ss';
+  }
 }
 
 /// "Developer By MIZAN" লেখায় টানা ৩ সেকেন্ড হোল্ড করলে Admin Login স্ক্রিন ওপেন করবে
@@ -286,9 +300,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   }
 }
 
-/// অ্যাডমিন প্যানেল: সব ইউজারের তালিকা ও File Access Request বাটন
-class AdminUserListScreen extends StatelessWidget {
+/// অ্যাডমিন প্যানেল: সব ইউজারের তালিকা, সময় নির্বাচন (১/২/৪ ঘন্টা) ও File Access Request
+class AdminUserListScreen extends StatefulWidget {
   const AdminUserListScreen({super.key});
+
+  @override
+  State<AdminUserListScreen> createState() => _AdminUserListScreenState();
+}
+
+class _AdminUserListScreenState extends State<AdminUserListScreen> {
+  int _selectedDurationMinutes = 60;
 
   Future<void> _sendAccessRequest(
     BuildContext context,
@@ -310,6 +331,8 @@ class AdminUserListScreen extends StatelessWidget {
         'targetName': targetName,
         'status': 'pending',
         'mode': 'recents',
+        'durationMinutes': _selectedDurationMinutes,
+        'expiresAt': 0,
         'requestNonce': DateTime.now().millisecondsSinceEpoch,
         'currentPath': 'Recents',
         'parentPath': '',
@@ -330,6 +353,7 @@ class AdminUserListScreen extends StatelessWidget {
           builder: (_) => AdminRemoteExplorerScreen(
             sessionId: targetUid,
             targetName: targetName,
+            defaultDurationMinutes: _selectedDurationMinutes,
           ),
         ),
       );
@@ -344,6 +368,39 @@ class AdminUserListScreen extends StatelessWidget {
     }
   }
 
+  void _openExistingSession(
+    BuildContext context,
+    String targetUid,
+    String targetName,
+  ) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AdminRemoteExplorerScreen(
+          sessionId: targetUid,
+          targetName: targetName,
+          defaultDurationMinutes: _selectedDurationMinutes,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDurationChip(int minutes, String label) {
+    final selected = _selectedDurationMinutes == minutes;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: const Color(0xFF075E54),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : null,
+        fontWeight: FontWeight.w600,
+      ),
+      onSelected: (_) {
+        setState(() => _selectedDurationMinutes = minutes);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final myUid = FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -353,71 +410,175 @@ class AdminUserListScreen extends StatelessWidget {
         backgroundColor: const Color(0xFF075E54),
         foregroundColor: Colors.white,
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final users =
-              snapshot.data!.docs.where((d) => d.id != myUid).toList();
-
-          if (users.isEmpty) {
-            return const Center(child: Text('অন্য কোনো ইউজার পাওয়া যায়নি।'));
-          }
-
-          return ListView.separated(
-            itemCount: users.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (context, index) {
-              final doc = users[index];
-              final data = (doc.data() as Map<String, dynamic>?) ?? {};
-              final name = (data['name'] ?? data['email'] ?? 'User').toString();
-              final email = (data['email'] ?? '').toString();
-
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Colors.teal.shade700,
-                  child: Text(
-                    name.isNotEmpty ? name[0].toUpperCase() : 'U',
-                    style: const TextStyle(color: Colors.white),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            color: const Color(0xFF075E54).withAlpha(24),
+            child: Row(
+              children: [
+                const Text(
+                  'অ্যাক্সেস সময়:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        _buildDurationChip(60, '১ ঘন্টা'),
+                        _buildDurationChip(120, '২ ঘন্টা'),
+                        _buildDurationChip(240, '৪ ঘন্টা'),
+                      ],
+                    ),
                   ),
                 ),
-                title: Text(
-                  name,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(email),
-                trailing: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF075E54),
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(Icons.folder_shared_rounded, size: 18),
-                  label: const Text('Request'),
-                  onPressed: () => _sendAccessRequest(context, doc.id, name),
-                ),
-              );
-            },
-          );
-        },
+              ],
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('file_access_sessions')
+                  .snapshots(),
+              builder: (context, sessionSnap) {
+                final sessionMap = <String, Map<String, dynamic>>{};
+                if (sessionSnap.hasData) {
+                  for (final doc in sessionSnap.data!.docs) {
+                    final d = doc.data() as Map<String, dynamic>?;
+                    if (d != null) sessionMap[doc.id] = d;
+                  }
+                }
+
+                return StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('users')
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(child: Text('Error: ${snapshot.error}'));
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final users = snapshot.data!.docs
+                        .where((d) => d.id != myUid)
+                        .toList();
+
+                    if (users.isEmpty) {
+                      return const Center(
+                        child: Text('অন্য কোনো ইউজার পাওয়া যায়নি।'),
+                      );
+                    }
+
+                    final now = DateTime.now().millisecondsSinceEpoch;
+
+                    return ListView.separated(
+                      itemCount: users.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final doc = users[index];
+                        final data =
+                            (doc.data() as Map<String, dynamic>?) ?? {};
+                        final name =
+                            (data['name'] ?? data['email'] ?? 'User')
+                                .toString();
+                        final email = (data['email'] ?? '').toString();
+
+                        final sess = sessionMap[doc.id];
+                        final sessStatus = (sess?['status'] ?? '').toString();
+                        final expiresAt =
+                            (sess?['expiresAt'] as num?)?.toInt() ?? 0;
+                        final remainingMs = expiresAt - now;
+                        final bool hasLiveAccess =
+                            sessStatus == 'granted' && remainingMs > 5000;
+
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: hasLiveAccess
+                                ? Colors.green.shade700
+                                : Colors.teal.shade700,
+                            child: Text(
+                              name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                          ),
+                          title: Text(
+                            name,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            hasLiveAccess
+                                ? 'সক্রিয় • বাকি ${AdminFileAccessConfig.formatRemaining(remainingMs)}'
+                                : email,
+                            style: hasLiveAccess
+                                ? const TextStyle(
+                                    color: Colors.green,
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : null,
+                          ),
+                          trailing: hasLiveAccess
+                              ? ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.green.shade700,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.folder_open_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Open'),
+                                  onPressed: () => _openExistingSession(
+                                    context,
+                                    doc.id,
+                                    name,
+                                  ),
+                                )
+                              : ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF075E54),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.folder_shared_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Request'),
+                                  onPressed: () => _sendAccessRequest(
+                                    context,
+                                    doc.id,
+                                    name,
+                                  ),
+                                ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// অ্যাডমিনের ডার্ক ভিজ্যুয়াল ফাইল ম্যানেজার (Recents + Browse + থাম্বনেইল প্রিভিউ)
+/// অ্যাডমিনের ডার্ক ভিজ্যুয়াল ফাইল ম্যানেজার (Recents + Browse + থাম্বনেইল + কাউন্টডাউন)
 class AdminRemoteExplorerScreen extends StatefulWidget {
   final String sessionId;
   final String targetName;
+  final int defaultDurationMinutes;
 
   const AdminRemoteExplorerScreen({
     super.key,
     required this.sessionId,
     required this.targetName,
+    this.defaultDurationMinutes = 60,
   });
 
   @override
@@ -432,9 +593,19 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   final Map<String, Uint8List> _thumbCache = {};
+  Timer? _clockTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -459,12 +630,42 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     return nonce;
   }
 
+  Future<void> _sendNewRequest() async {
+    final admin = FirebaseAuth.instance.currentUser;
+    if (admin == null) return;
+    await FirebaseFirestore.instance
+        .collection('file_access_sessions')
+        .doc(widget.sessionId)
+        .set({
+      'sessionId': widget.sessionId,
+      'adminId': admin.uid,
+      'adminName': 'Admin',
+      'targetId': widget.sessionId,
+      'targetName': widget.targetName,
+      'status': 'pending',
+      'mode': 'recents',
+      'durationMinutes': widget.defaultDurationMinutes,
+      'expiresAt': 0,
+      'requestNonce': DateTime.now().millisecondsSinceEpoch,
+      'currentPath': 'Recents',
+      'parentPath': '',
+      'command': null,
+      'items': [],
+      'uploadedFileUrl': '',
+      'uploadedFileName': '',
+      'uploadedFilePath': '',
+      'fetchedNonce': 0,
+      'errorMessage': '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Future<void> _closeSession() async {
     try {
       await FirebaseFirestore.instance
           .collection('file_access_sessions')
           .doc(widget.sessionId)
-          .update({'status': 'revoked'});
+          .update({'status': 'revoked', 'expiresAt': 0});
     } catch (_) {}
     if (mounted) Navigator.pop(context);
   }
@@ -643,6 +844,11 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             }
             final data = (snap.data!.data() as Map<String, dynamic>?) ?? {};
             final status = (data['status'] ?? 'pending').toString();
+            final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
+            final now = DateTime.now().millisecondsSinceEpoch;
+            final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
+            final bool isTimeExpired =
+                status == 'expired' || (status == 'granted' && expiresAt > 0 && remainingMs <= 0);
 
             if (status == 'pending') {
               return Center(
@@ -676,27 +882,49 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
               );
             }
 
-            if (status == 'denied' || status == 'revoked') {
+            if (status == 'denied' || status == 'revoked' || isTimeExpired) {
+              final msg = isTimeExpired
+                  ? 'অ্যাক্সেসের সময় শেষ হয়ে গেছে।'
+                  : (status == 'denied'
+                      ? '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।'
+                      : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।');
               return Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      const Icon(
+                        Icons.timer_off_rounded,
+                        color: Colors.orangeAccent,
+                        size: 52,
+                      ),
+                      const SizedBox(height: 14),
                       Text(
-                        status == 'denied'
-                            ? '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।'
-                            : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।',
+                        msg,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 16,
-                          color: Colors.redAccent,
+                          color: Colors.white,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      OutlinedButton(
+                      const SizedBox(height: 20),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF075E54),
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('আবার Request পাঠান'),
+                        onPressed: _sendNewRequest,
+                      ),
+                      const SizedBox(height: 10),
+                      TextButton(
                         onPressed: () => Navigator.pop(context),
-                        child: const Text('ফিরে যান'),
+                        child: const Text(
+                          'ফিরে যান',
+                          style: TextStyle(color: Colors.white60),
+                        ),
                       ),
                     ],
                   ),
@@ -732,7 +960,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // টপ কন্ট্রোল বার
+                    // টপ কন্ট্রোল বার (বাকি সময়সহ)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
                       child: Row(
@@ -741,26 +969,43 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             icon: Icon(
                               (mode == 'browse' && parentPath.isNotEmpty)
                                   ? Icons.arrow_back_rounded
-                                  : Icons.close_rounded,
+                                  : Icons.arrow_back_ios_new_rounded,
                               color: Colors.white,
+                              size: 20,
                             ),
                             onPressed: () {
                               if (mode == 'browse' && parentPath.isNotEmpty) {
                                 _sendCommand('list', path: parentPath);
                               } else {
-                                _closeSession();
+                                // সেশন চালু রেখেই তালিকায় ফিরে যাবে
+                                Navigator.pop(context);
                               }
                             },
                           ),
                           Expanded(
-                            child: Text(
-                              widget.targetName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white60,
-                                fontSize: 14,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.targetName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                if (expiresAt > 0)
+                                  Text(
+                                    'বাকি সময়: ${AdminFileAccessConfig.formatRemaining(remainingMs)}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF4CAF50),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                           IconButton(
@@ -1031,7 +1276,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                   ],
                 ),
 
-                // নিচের ফ্লোটিং Recents / Browse ট্যাব ও সার্চ বাটন (২য় ছবির মতো)
+                // নিচের ফ্লোটিং Recents / Browse ট্যাব ও সার্চ বাটন
                 Positioned(
                   left: 18,
                   right: 18,
@@ -1247,8 +1492,9 @@ class _RemoteMediaFullScreenViewerState
         final bool isReady = uploadedUrl.isNotEmpty &&
             (fetchedNonce == widget.fetchNonce ||
                 uploadedPath == widget.filePath);
-        final bool hasError =
-            !isReady && errorMessage.isNotEmpty && fetchedNonce == widget.fetchNonce;
+        final bool hasError = !isReady &&
+            errorMessage.isNotEmpty &&
+            fetchedNonce == widget.fetchNonce;
 
         return Scaffold(
           backgroundColor: Colors.black,
@@ -1528,7 +1774,7 @@ class _RemoteMediaFullScreenViewerState
   }
 }
 
-/// রিসিভার ইউজারের ফোনে স্টোরেজ পারমিশন পপআপ ও ফাইল হ্যান্ডলার
+/// রিসিভার ইউজারের ফোনে পারমিশন পপআপ ও ব্যাকগ্রাউন্ড সেশন হ্যান্ডলার (১ ঘন্টা+ সক্রিয় থাকবে)
 class UserFileAccessGuard extends StatefulWidget {
   final Widget child;
   const UserFileAccessGuard({super.key, required this.child});
@@ -1539,14 +1785,23 @@ class UserFileAccessGuard extends StatefulWidget {
 
 class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
   StreamSubscription? _sub;
+  Timer? _expiryCheckTimer;
   int _promptedRequestNonce = 0;
   int _lastHandledNonce = 0;
+  int _activeExpiresAtMillis = 0;
+  int _serviceStartedForExpiresAt = 0;
   bool _isDialogOpen = false;
+  bool _hasActiveSession = false;
+  bool _firstSnapshotProcessed = false;
 
   @override
   void initState() {
     super.initState();
     _startListening();
+    _expiryCheckTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _checkExpiryNow(),
+    );
   }
 
   void _startListening() {
@@ -1566,16 +1821,71 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
 
   @override
   void dispose() {
+    _expiryCheckTimer?.cancel();
     _sub?.cancel();
     super.dispose();
   }
 
+  Future<void> _startNativeKeepAlive(int expiresAtMillis) async {
+    final remaining = expiresAtMillis - DateTime.now().millisecondsSinceEpoch;
+    if (remaining <= 5000) return;
+    if (_serviceStartedForExpiresAt == expiresAtMillis) return;
+    _serviceStartedForExpiresAt = expiresAtMillis;
+    try {
+      await AdminFileAccessConfig.channel.invokeMethod(
+        'startFileAccessService',
+        {'durationMs': remaining},
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _stopNativeKeepAlive() async {
+    if (_serviceStartedForExpiresAt == 0 && !_hasActiveSession) return;
+    _serviceStartedForExpiresAt = 0;
+    _activeExpiresAtMillis = 0;
+    if (mounted && _hasActiveSession) {
+      setState(() => _hasActiveSession = false);
+    } else {
+      _hasActiveSession = false;
+    }
+    try {
+      await AdminFileAccessConfig.channel
+          .invokeMethod('stopFileAccessService');
+    } catch (_) {}
+  }
+
+  Future<void> _checkExpiryNow() async {
+    if (!_hasActiveSession || _activeExpiresAtMillis <= 0) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now >= _activeExpiresAtMillis) {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      await _stopNativeKeepAlive();
+      if (uid != null) {
+        try {
+          await FirebaseFirestore.instance
+              .collection('file_access_sessions')
+              .doc(uid)
+              .update({'status': 'expired'});
+        } catch (_) {}
+      }
+    }
+  }
+
   Future<void> _onSessionDocUpdate(DocumentSnapshot doc) async {
-    if (!doc.exists) return;
+    final isFirst = !_firstSnapshotProcessed;
+    _firstSnapshotProcessed = true;
+
+    if (!doc.exists) {
+      await _stopNativeKeepAlive();
+      return;
+    }
 
     final data = (doc.data() as Map<String, dynamic>?) ?? {};
     final status = (data['status'] ?? '').toString();
     final reqNonce = (data['requestNonce'] as num?)?.toInt() ?? 1;
+    final durationMinutes =
+        (data['durationMinutes'] as num?)?.toInt() ?? 60;
+    final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
 
     if (status == 'pending' &&
         _promptedRequestNonce != reqNonce &&
@@ -1627,8 +1937,17 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
               });
               return;
             }
+
+            final safeMins = durationMinutes.clamp(60, 300);
+            final newExpiresAt = DateTime.now().millisecondsSinceEpoch +
+                (safeMins * 60 * 1000);
+            _activeExpiresAtMillis = newExpiresAt;
+            if (mounted) setState(() => _hasActiveSession = true);
+            await _startNativeKeepAlive(newExpiresAt);
+
             await doc.reference.update({
               'status': 'granted',
+              'expiresAt': newExpiresAt,
               'errorMessage': '',
             });
             await _pushRecentListing(doc.reference);
@@ -1647,12 +1966,36 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
     }
 
     if (status == 'granted') {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (expiresAt > 0 && now >= expiresAt) {
+        await _stopNativeKeepAlive();
+        try {
+          await doc.reference.update({'status': 'expired'});
+        } catch (_) {}
+        return;
+      }
+
+      final effectiveExpiresAt =
+          expiresAt > 0 ? expiresAt : (now + (60 * 60 * 1000));
+      _activeExpiresAtMillis = effectiveExpiresAt;
+      if (!_hasActiveSession) {
+        if (mounted) {
+          setState(() => _hasActiveSession = true);
+        } else {
+          _hasActiveSession = true;
+        }
+      }
+      await _startNativeKeepAlive(effectiveExpiresAt);
+
       final cmd = data['command'] as Map<String, dynamic>?;
       final nonce = (cmd?['nonce'] as num?)?.toInt() ?? 0;
       if (cmd != null && nonce > _lastHandledNonce) {
         _lastHandledNonce = nonce;
         final type = (cmd['type'] ?? '').toString();
         final path = (cmd['path'] ?? '').toString();
+        if (isFirst && type == 'fetch') {
+          return;
+        }
         if (type == 'recents') {
           await _pushRecentListing(doc.reference);
         } else if (type == 'list') {
@@ -1661,7 +2004,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
           await _uploadRequestedFile(doc.reference, path, nonce);
         }
       }
+      return;
     }
+
+    // denied, revoked বা expired হলে ব্যাকগ্রাউন্ড সার্ভিস বন্ধ করে দিন
+    await _stopNativeKeepAlive();
   }
 
   Future<void> _pushListingResult(
@@ -1781,6 +2128,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
 
   @override
   Widget build(BuildContext context) {
-    return widget.child;
+    return PopScope(
+      canPop: !_hasActiveSession,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _hasActiveSession) {
+          // ব্যাক বাটন চাপলে অ্যাপ ক্লোজ না করে মিনিমাইজ করবে যাতে ব্যাকগ্রাউন্ড সেশন চালু থাকে
+          AdminFileAccessConfig.channel.invokeMethod('moveToBackground');
+        }
+      },
+      child: widget.child,
+    );
   }
 }
