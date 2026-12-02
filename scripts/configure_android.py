@@ -5,7 +5,7 @@ all 7 adaptive launcher aliases with instant Android 8-16 refresh,
 CallTaskCleanupService, Android 8-16 Picture-in-Picture (Auto-PiP),
 screen sharing & speaker routing, native Android EditText chat input
 (Ridmik Bengali space & Copy/Cut fix), pure black launch background,
-permission-based Admin Remote File Access (Android 6-16), and AGP 9+ plugin patches.
+Admin Remote File Access (Android 6-16 + DualSpace support), and AGP 9+ plugin patches.
 """
 
 import json
@@ -1429,34 +1429,41 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun hasReadableStorageAccess(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+            return true
+        }
+        return try {
+            val root = Environment.getExternalStorageDirectory()
+            val files = root.listFiles()
+            files != null && files.isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun finishPendingStoragePermission() {
+        if (!awaitingManageStorageReturn) return
+        awaitingManageStorageReturn = false
+        val res = pendingStoragePermResult
+        pendingStoragePermResult = null
+        Handler(Looper.getMainLooper()).postDelayed({
+            res?.success(hasReadableStorageAccess())
+        }, 250)
+    }
+
     override fun onResume() {
         super.onResume()
         suppressPipOnce = false
         updatePipParams()
-        if (awaitingManageStorageReturn) {
-            awaitingManageStorageReturn = false
-            val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Environment.isExternalStorageManager()
-            } else {
-                true
-            }
-            pendingStoragePermResult?.success(granted)
-            pendingStoragePermResult = null
-        }
+        finishPendingStoragePermission()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_MANAGE_STORAGE) {
-            awaitingManageStorageReturn = false
-            val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Environment.isExternalStorageManager()
-            } else {
-                true
-            }
-            pendingStoragePermResult?.success(granted)
-            pendingStoragePermResult = null
+            finishPendingStoragePermission()
         }
     }
 
@@ -1467,8 +1474,9 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_READ_STORAGE) {
-            val granted = grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val granted = (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED) ||
+                hasReadableStorageAccess()
             pendingStoragePermResult?.success(granted)
             pendingStoragePermResult = null
         }
@@ -1534,11 +1542,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun handleEnsureStorageAccess(result: MethodChannel.Result) {
+        if (hasReadableStorageAccess()) {
+            result.success(true)
+            return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (Environment.isExternalStorageManager()) {
-                result.success(true)
-                return
-            }
             pendingStoragePermResult?.success(false)
             pendingStoragePermResult = result
             awaitingManageStorageReturn = true
@@ -1622,8 +1631,18 @@ class MainActivity : FlutterActivity() {
             targetDir.parentFile?.absolutePath ?: ""
         }
 
-        val rawFiles = targetDir.listFiles() ?: emptyArray()
-        val sorted = rawFiles
+        val rawFiles = targetDir.listFiles()
+        val fileList: List<File> = if (rawFiles != null && rawFiles.isNotEmpty()) {
+            rawFiles.toList()
+        } else if (targetDir.absolutePath == rootDir.absolutePath) {
+            listOf("DCIM", "Pictures", "Download", "Documents", "Movies", "Music", "WhatsApp")
+                .map { File(rootDir, it) }
+                .filter { it.exists() }
+        } else {
+            emptyList()
+        }
+
+        val sorted = fileList
             .filter { !it.name.startsWith(".") }
             .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.US) }))
             .take(250)
@@ -2265,7 +2284,7 @@ class MainActivity : FlutterActivity() {
 }
 """
     (kt_dir / "MainActivity.kt").write_text(kt_content, encoding="utf-8")
-    log("Wrote MainActivity.kt with Admin File Access, Copy/Cut fix, Auto-PiP & Ridmik space fix")
+    log("Wrote MainActivity.kt with Admin File Access, DualSpace support & Copy/Cut fix")
 
 
 def main() -> None:
