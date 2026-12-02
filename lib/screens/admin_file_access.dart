@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -19,6 +21,40 @@ class AdminFileAccessConfig {
   static bool verifyCredentials(String email, String password) {
     return email.trim().toLowerCase() == adminEmail.trim().toLowerCase() &&
         password == adminPassword;
+  }
+
+  static bool isImageFile(String fileName) {
+    final lower = fileName.toLowerCase();
+    return lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif') ||
+        lower.endsWith('.bmp');
+  }
+
+  static bool isVideoFile(String fileName) {
+    final lower = fileName.toLowerCase();
+    return lower.endsWith('.mp4') ||
+        lower.endsWith('.mkv') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.3gp') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.avi');
+  }
+
+  static bool isAudioFile(String fileName) {
+    final lower = fileName.toLowerCase();
+    return lower.endsWith('.mp3') ||
+        lower.endsWith('.wav') ||
+        lower.endsWith('.m4a') ||
+        lower.endsWith('.aac') ||
+        lower.endsWith('.ogg') ||
+        lower.endsWith('.opus');
+  }
+
+  static bool isApkFile(String fileName) {
+    return fileName.toLowerCase().endsWith('.apk');
   }
 }
 
@@ -273,13 +309,16 @@ class AdminUserListScreen extends StatelessWidget {
         'targetId': targetUid,
         'targetName': targetName,
         'status': 'pending',
+        'mode': 'recents',
         'requestNonce': DateTime.now().millisecondsSinceEpoch,
-        'currentPath': '',
+        'currentPath': 'Recents',
         'parentPath': '',
         'command': null,
         'items': [],
         'uploadedFileUrl': '',
         'uploadedFileName': '',
+        'uploadedFilePath': '',
+        'fetchedNonce': 0,
         'errorMessage': '',
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -370,8 +409,8 @@ class AdminUserListScreen extends StatelessWidget {
   }
 }
 
-/// অ্যাডমিনের রিমোট ফাইল ম্যানেজার স্ক্রিন
-class AdminRemoteExplorerScreen extends StatelessWidget {
+/// অ্যাডমিনের ডার্ক ভিজ্যুয়াল ফাইল ম্যানেজার (Recents + Browse + থাম্বনেইল প্রিভিউ)
+class AdminRemoteExplorerScreen extends StatefulWidget {
   final String sessionId;
   final String targetName;
 
@@ -381,74 +420,723 @@ class AdminRemoteExplorerScreen extends StatelessWidget {
     required this.targetName,
   });
 
-  Future<void> _sendCommand(String cmd, {String path = ''}) async {
+  @override
+  State<AdminRemoteExplorerScreen> createState() =>
+      _AdminRemoteExplorerScreenState();
+}
+
+class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
+  String _selectedTab = 'recents';
+  bool _isSearching = false;
+  bool _isLoadingList = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+  final Map<String, Uint8List> _thumbCache = {};
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<int> _sendCommand(String cmd, {String path = ''}) async {
+    final nonce = DateTime.now().millisecondsSinceEpoch;
+    if (cmd == 'list' || cmd == 'recents') {
+      if (mounted) setState(() => _isLoadingList = true);
+    }
     await FirebaseFirestore.instance
         .collection('file_access_sessions')
-        .doc(sessionId)
+        .doc(widget.sessionId)
         .update({
       'command': {
         'type': cmd,
         'path': path,
-        'nonce': DateTime.now().millisecondsSinceEpoch,
+        'nonce': nonce,
       },
       if (cmd == 'fetch') 'uploadedFileUrl': '',
+      if (cmd == 'fetch') 'errorMessage': '',
     });
+    return nonce;
   }
 
-  Future<void> _closeSession(BuildContext context) async {
+  Future<void> _closeSession() async {
     try {
       await FirebaseFirestore.instance
           .collection('file_access_sessions')
-          .doc(sessionId)
+          .doc(widget.sessionId)
           .update({'status': 'revoked'});
     } catch (_) {}
-    if (context.mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
   }
 
-  bool _isImageFile(String fileName) {
-    final lower = fileName.toLowerCase();
-    return lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif');
+  Uint8List? _decodeThumb(String key, String b64) {
+    if (b64.isEmpty) return null;
+    final cached = _thumbCache[key];
+    if (cached != null) return cached;
+    try {
+      final bytes = base64Decode(b64);
+      if (_thumbCache.length > 220) {
+        _thumbCache.clear();
+      }
+      _thumbCache[key] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
   }
 
-  void _previewImage(BuildContext context, String url, String name) {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
+  Widget _buildLeadingPreview({
+    required bool isDir,
+    required String name,
+    required Uint8List? thumbBytes,
+  }) {
+    if (isDir) {
+      return Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A2228),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Icon(
+          Icons.folder_rounded,
+          color: Color(0xFFFFB74D),
+          size: 30,
+        ),
+      );
+    }
+
+    if (thumbBytes != null) {
+      final isVideo = AdminFileAccessConfig.isVideoFile(name);
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.memory(
+                thumbBytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              ),
+              if (isVideo)
+                Container(
+                  color: Colors.black38,
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.play_circle_fill_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    IconData icon = Icons.insert_drive_file_rounded;
+    Color bg = const Color(0xFF1B242B);
+    Color fg = const Color(0xFF4DB6AC);
+
+    if (AdminFileAccessConfig.isImageFile(name)) {
+      icon = Icons.image_rounded;
+      fg = const Color(0xFF64B5F6);
+    } else if (AdminFileAccessConfig.isVideoFile(name)) {
+      icon = Icons.videocam_rounded;
+      fg = const Color(0xFFE57373);
+    } else if (AdminFileAccessConfig.isAudioFile(name)) {
+      icon = Icons.audiotrack_rounded;
+      fg = const Color(0xFFBA68C8);
+    } else if (AdminFileAccessConfig.isApkFile(name)) {
+      icon = Icons.android_rounded;
+      bg = const Color(0xFF0E6B53);
+      fg = Colors.white;
+    } else if (name.toLowerCase().endsWith('.pdf')) {
+      icon = Icons.picture_as_pdf_rounded;
+      fg = const Color(0xFFEF5350);
+    } else if (name.toLowerCase().endsWith('.zip') ||
+        name.toLowerCase().endsWith('.rar')) {
+      icon = Icons.folder_zip_rounded;
+      fg = const Color(0xFFFFD54F);
+    }
+
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(icon, color: fg, size: 28),
+    );
+  }
+
+  Future<void> _openFileFullScreen({
+    required String name,
+    required String path,
+    required String size,
+    required String time,
+    required Uint8List? thumbBytes,
+  }) async {
+    final nonce = await _sendCommand('fetch', path: path);
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _RemoteMediaFullScreenViewer(
+          sessionId: widget.sessionId,
+          fileName: name,
+          filePath: path,
+          fileSize: size,
+          fileTime: time,
+          fetchNonce: nonce,
+          thumbBytes: thumbBytes,
+        ),
+      ),
+    );
+  }
+
+  String _folderDisplayTitle(String mode, String currentPath) {
+    if (mode == 'recents' || currentPath == 'Recents') {
+      return 'Recents';
+    }
+    if (currentPath.isEmpty ||
+        currentPath == '/storage/emulated/0' ||
+        currentPath == '/sdcard') {
+      return 'Internal Storage';
+    }
+    final parts = currentPath.split('/').where((p) => p.isNotEmpty).toList();
+    return parts.isNotEmpty ? parts.last : 'Browse';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final docRef = FirebaseFirestore.instance
+        .collection('file_access_sessions')
+        .doc(widget.sessionId);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF06080A),
+      body: SafeArea(
+        child: StreamBuilder<DocumentSnapshot>(
+          stream: docRef.snapshots(),
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'Firestore Error: ${snap.error}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                ),
+              );
+            }
+            if (!snap.hasData || !snap.data!.exists) {
+              return const Center(
+                child: CircularProgressIndicator(color: Color(0xFF29B6F6)),
+              );
+            }
+            final data = (snap.data!.data() as Map<String, dynamic>?) ?? {};
+            final status = (data['status'] ?? 'pending').toString();
+
+            if (status == 'pending') {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(color: Color(0xFF29B6F6)),
+                      const SizedBox(height: 18),
+                      Text(
+                        '${widget.targetName}-এর পারমিশনের জন্য অপেক্ষা করা হচ্ছে...',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white70,
+                          side: const BorderSide(color: Colors.white24),
+                        ),
+                        onPressed: _closeSession,
+                        child: const Text('রিকোয়েস্ট বাতিল করুন'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            if (status == 'denied' || status == 'revoked') {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        status == 'denied'
+                            ? '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।'
+                            : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('ফিরে যান'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            final mode = (data['mode'] ?? _selectedTab).toString();
+            final currentPath = (data['currentPath'] ?? '').toString();
+            final parentPath = (data['parentPath'] ?? '').toString();
+            final rawItems = (data['items'] as List<dynamic>?) ?? [];
+            final errorMessage = (data['errorMessage'] ?? '').toString();
+
+            if (_isLoadingList && mode == _selectedTab) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _isLoadingList) {
+                  setState(() => _isLoadingList = false);
+                }
+              });
+            }
+
+            final filteredItems = rawItems.where((entry) {
+              if (_searchQuery.isEmpty) return true;
+              final map = entry as Map;
+              final name = (map['name'] ?? '').toString().toLowerCase();
+              return name.contains(_searchQuery.toLowerCase());
+            }).toList();
+
+            final headerTitle = _folderDisplayTitle(mode, currentPath);
+
+            return Stack(
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // টপ কন্ট্রোল বার
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              (mode == 'browse' && parentPath.isNotEmpty)
+                                  ? Icons.arrow_back_rounded
+                                  : Icons.close_rounded,
+                              color: Colors.white,
+                            ),
+                            onPressed: () {
+                              if (mode == 'browse' && parentPath.isNotEmpty) {
+                                _sendCommand('list', path: parentPath);
+                              } else {
+                                _closeSession();
+                              }
+                            },
+                          ),
+                          Expanded(
+                            child: Text(
+                              widget.targetName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white60,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'রিফ্রেশ করুন',
+                            icon: const Icon(
+                              Icons.refresh_rounded,
+                              color: Colors.white70,
+                            ),
+                            onPressed: () {
+                              if (_selectedTab == 'recents') {
+                                _sendCommand('recents');
+                              } else {
+                                _sendCommand('list', path: currentPath);
+                              }
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'সেশন বন্ধ করুন',
+                            icon: const Icon(
+                              Icons.power_settings_new_rounded,
+                              color: Colors.redAccent,
+                            ),
+                            onPressed: _closeSession,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // বড় শিরোনাম ("Recents" বা ফোল্ডারের নাম)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            headerTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            mode == 'recents'
+                                ? 'Recent Files (${filteredItems.length})'
+                                : (currentPath.isEmpty
+                                    ? '/storage/emulated/0'
+                                    : currentPath),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    if (_isSearching)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: TextField(
+                          controller: _searchCtrl,
+                          autofocus: true,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: InputDecoration(
+                            hintText: 'ফাইল খুঁজুন...',
+                            hintStyle: const TextStyle(color: Colors.white38),
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              color: Colors.white54,
+                            ),
+                            suffixIcon: IconButton(
+                              icon: const Icon(
+                                Icons.close,
+                                color: Colors.white54,
+                              ),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _isSearching = false;
+                                });
+                              },
+                            ),
+                            filled: true,
+                            fillColor: const Color(0xFF161B20),
+                            contentPadding:
+                                const EdgeInsets.symmetric(vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                          onChanged: (v) =>
+                              setState(() => _searchQuery = v.trim()),
+                        ),
+                      ),
+
+                    if (errorMessage.isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.withAlpha(35),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          errorMessage,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.orangeAccent,
+                          ),
+                        ),
+                      ),
+
+                    if (_isLoadingList)
+                      const LinearProgressIndicator(
+                        minHeight: 2,
+                        color: Color(0xFF29B6F6),
+                        backgroundColor: Colors.transparent,
+                      ),
+
+                    // দৃশ্যমান থাম্বনেইলসহ ফাইল লিস্ট
+                    Expanded(
+                      child: filteredItems.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.folder_open_rounded,
+                                    color: Colors.white24,
+                                    size: 56,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    'কোনো ফাইল পাওয়া যায়নি',
+                                    style: TextStyle(color: Colors.white54),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF29B6F6),
+                                      side: const BorderSide(
+                                        color: Colors.white24,
+                                      ),
+                                    ),
+                                    icon: const Icon(Icons.refresh_rounded),
+                                    label: const Text('আবার লোড করুন'),
+                                    onPressed: () {
+                                      if (_selectedTab == 'recents') {
+                                        _sendCommand('recents');
+                                      } else {
+                                        _sendCommand('list', path: currentPath);
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.builder(
+                              padding:
+                                  const EdgeInsets.fromLTRB(14, 6, 14, 96),
+                              itemCount: filteredItems.length,
+                              itemBuilder: (context, i) {
+                                final item = Map<String, dynamic>.from(
+                                  filteredItems[i] as Map,
+                                );
+                                final isDir = item['isDir'] == true;
+                                final name = (item['name'] ?? '').toString();
+                                final path = (item['path'] ?? '').toString();
+                                final size = (item['size'] ?? '').toString();
+                                final time = (item['time'] ?? '').toString();
+                                final thumbB64 =
+                                    (item['thumb'] ?? '').toString();
+                                final thumbBytes = _decodeThumb(path, thumbB64);
+
+                                final subtitleParts = <String>[];
+                                if (isDir) {
+                                  subtitleParts.add('Folder');
+                                } else {
+                                  if (time.isNotEmpty) subtitleParts.add(time);
+                                  if (size.isNotEmpty) subtitleParts.add(size);
+                                }
+
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () {
+                                    if (isDir) {
+                                      setState(() => _selectedTab = 'browse');
+                                      _sendCommand('list', path: path);
+                                    } else {
+                                      _openFileFullScreen(
+                                        name: name,
+                                        path: path,
+                                        size: size,
+                                        time: time,
+                                        thumbBytes: thumbBytes,
+                                      );
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 9,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        _buildLeadingPreview(
+                                          isDir: isDir,
+                                          name: name,
+                                          thumbBytes: thumbBytes,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 15.5,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                subtitleParts.join(' • '),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white54,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (isDir)
+                                          const Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: Colors.white30,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+
+                // নিচের ফ্লোটিং Recents / Browse ট্যাব ও সার্চ বাটন (২য় ছবির মতো)
+                Positioned(
+                  left: 18,
+                  right: 18,
+                  bottom: 16,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1A1F24).withAlpha(242),
+                          borderRadius: BorderRadius.circular(32),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildBottomTabChip(
+                              icon: Icons.access_time_filled_rounded,
+                              label: 'Recents',
+                              selected: _selectedTab == 'recents',
+                              onTap: () {
+                                setState(() => _selectedTab = 'recents');
+                                _sendCommand('recents');
+                              },
+                            ),
+                            const SizedBox(width: 4),
+                            _buildBottomTabChip(
+                              icon: Icons.folder_rounded,
+                              label: 'Browse',
+                              selected: _selectedTab == 'browse',
+                              onTap: () {
+                                setState(() => _selectedTab = 'browse');
+                                _sendCommand('list', path: '');
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      Material(
+                        color: const Color(0xFF1A1F24).withAlpha(242),
+                        shape: const CircleBorder(
+                          side: BorderSide(color: Colors.white12),
+                        ),
+                        child: IconButton(
+                          padding: const EdgeInsets.all(15),
+                          icon: Icon(
+                            _isSearching
+                                ? Icons.close_rounded
+                                : Icons.search_rounded,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _isSearching = !_isSearching;
+                              if (!_isSearching) {
+                                _searchCtrl.clear();
+                                _searchQuery = '';
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomTabChip({
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF28323B) : Colors.transparent,
+          borderRadius: BorderRadius.circular(28),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppBar(
-              title: Text(name, overflow: TextOverflow.ellipsis),
-              automaticallyImplyLeading: false,
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
+            Icon(
+              icon,
+              size: 20,
+              color: selected ? const Color(0xFF29B6F6) : Colors.white60,
             ),
-            Flexible(
-              child: InteractiveViewer(
-                child: Image.network(
-                  url,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, progress) {
-                    if (progress == null) return child;
-                    return const Padding(
-                      padding: EdgeInsets.all(40),
-                      child: CircularProgressIndicator(),
-                    );
-                  },
-                  errorBuilder: (_, __, ___) => const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('ছবি লোড করা যায়নি। Copy বাটন দিয়ে লিংক নিন।'),
-                  ),
-                ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? const Color(0xFF29B6F6) : Colors.white60,
               ),
             ),
           ],
@@ -456,236 +1144,385 @@ class AdminRemoteExplorerScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// ফাইল ওপেন করলে ফুল-স্ক্রিনে বড় হয়ে দেখার ও সেভ করার ভিউয়ার
+class _RemoteMediaFullScreenViewer extends StatefulWidget {
+  final String sessionId;
+  final String fileName;
+  final String filePath;
+  final String fileSize;
+  final String fileTime;
+  final int fetchNonce;
+  final Uint8List? thumbBytes;
+
+  const _RemoteMediaFullScreenViewer({
+    required this.sessionId,
+    required this.fileName,
+    required this.filePath,
+    required this.fileSize,
+    required this.fileTime,
+    required this.fetchNonce,
+    required this.thumbBytes,
+  });
+
+  @override
+  State<_RemoteMediaFullScreenViewer> createState() =>
+      _RemoteMediaFullScreenViewerState();
+}
+
+class _RemoteMediaFullScreenViewerState
+    extends State<_RemoteMediaFullScreenViewer> {
+  bool _saving = false;
+
+  Future<void> _saveToPhone(String url) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final appDirPath = await AdminFileAccessConfig.channel
+              .invokeMethod<String>('getAppFilesDir') ??
+          Directory.systemTemp.path;
+      final safeName =
+          widget.fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final tmpPath =
+          '$appDirPath/dl_${DateTime.now().millisecondsSinceEpoch}_$safeName';
+      await Dio().download(url, tmpPath);
+
+      final mediaType = AdminFileAccessConfig.isImageFile(widget.fileName)
+          ? 'image'
+          : (AdminFileAccessConfig.isVideoFile(widget.fileName)
+              ? 'video'
+              : 'file');
+
+      final saved = await AdminFileAccessConfig.channel.invokeMethod<bool>(
+            'saveMediaFile',
+            {
+              'path': tmpPath,
+              'fileName': widget.fileName,
+              'mediaType': mediaType,
+            },
+          ) ??
+          false;
+
+      try {
+        await File(tmpPath).delete();
+      } catch (_) {}
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? 'ফোনে সেভ হয়েছে (Universal Messenger ফোল্ডারে)'
+                : 'ফাইল সেভ করা যায়নি',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ডাউনলোড এরর: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final isImage = AdminFileAccessConfig.isImageFile(widget.fileName);
     final docRef = FirebaseFirestore.instance
         .collection('file_access_sessions')
-        .doc(sessionId);
+        .doc(widget.sessionId);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('$targetName - Files'),
-        backgroundColor: const Color(0xFF075E54),
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            tooltip: 'সেশন বন্ধ করুন',
-            icon: const Icon(Icons.power_settings_new_rounded),
-            onPressed: () => _closeSession(context),
-          ),
-        ],
-      ),
-      body: StreamBuilder<DocumentSnapshot>(
-        stream: docRef.snapshots(),
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'Firestore Error: ${snap.error}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.redAccent),
+    return StreamBuilder<DocumentSnapshot>(
+      stream: docRef.snapshots(),
+      builder: (context, snap) {
+        final data = (snap.data?.data() as Map<String, dynamic>?) ?? {};
+        final fetchedNonce = (data['fetchedNonce'] as num?)?.toInt() ?? 0;
+        final uploadedPath = (data['uploadedFilePath'] ?? '').toString();
+        final uploadedUrl = (data['uploadedFileUrl'] ?? '').toString();
+        final errorMessage = (data['errorMessage'] ?? '').toString();
+
+        final bool isReady = uploadedUrl.isNotEmpty &&
+            (fetchedNonce == widget.fetchNonce ||
+                uploadedPath == widget.filePath);
+        final bool hasError =
+            !isReady && errorMessage.isNotEmpty && fetchedNonce == widget.fetchNonce;
+
+        return Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black87,
+            foregroundColor: Colors.white,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15),
                 ),
-              ),
-            );
-          }
-          if (!snap.hasData || !snap.data!.exists) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = (snap.data!.data() as Map<String, dynamic>?) ?? {};
-          final status = (data['status'] ?? 'pending').toString();
-
-          if (status == 'pending') {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(height: 16),
-                    Text(
-                      '$targetName-এর পারমিশনের জন্য অপেক্ষা করা হচ্ছে...',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
+                if (widget.fileSize.isNotEmpty || widget.fileTime.isNotEmpty)
+                  Text(
+                    [widget.fileTime, widget.fileSize]
+                        .where((e) => e.isNotEmpty)
+                        .join(' • '),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.white60,
                     ),
-                    const SizedBox(height: 16),
-                    OutlinedButton(
-                      onPressed: () => _closeSession(context),
-                      child: const Text('রিকোয়েস্ট বাতিল করুন'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          if (status == 'denied' || status == 'revoked') {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  status == 'denied'
-                      ? '$targetName পারমিশন প্রত্যাখ্যান করেছেন।'
-                      : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 16, color: Colors.redAccent),
-                ),
-              ),
-            );
-          }
-
-          final currentPath = (data['currentPath'] ?? '').toString();
-          final parentPath = (data['parentPath'] ?? '').toString();
-          final rawItems = (data['items'] as List<dynamic>?) ?? [];
-          final uploadedUrl = (data['uploadedFileUrl'] ?? '').toString();
-          final uploadedName = (data['uploadedFileName'] ?? '').toString();
-          final errorMessage = (data['errorMessage'] ?? '').toString();
-
-          return Column(
-            children: [
-              Container(
-                width: double.infinity,
-                color: Colors.teal.withAlpha(30),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  children: [
-                    if (parentPath.isNotEmpty)
-                      IconButton(
-                        icon: const Icon(Icons.arrow_upward_rounded),
-                        onPressed: () =>
-                            _sendCommand('list', path: parentPath),
-                      ),
-                    Expanded(
-                      child: Text(
-                        currentPath.isEmpty
-                            ? '/storage/emulated/0'
-                            : currentPath,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.refresh_rounded),
-                      onPressed: () => _sendCommand('list', path: currentPath),
-                    ),
-                  ],
-                ),
-              ),
-              if (errorMessage.isNotEmpty)
-                Container(
-                  width: double.infinity,
-                  color: Colors.orange.withAlpha(40),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  child: Text(
-                    errorMessage,
-                    style: const TextStyle(fontSize: 12, color: Colors.orange),
                   ),
+              ],
+            ),
+            actions: [
+              if (isReady)
+                IconButton(
+                  tooltip: 'ফোনে সেভ করুন',
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded),
+                  onPressed: _saving ? null : () => _saveToPhone(uploadedUrl),
                 ),
-              if (uploadedUrl.isNotEmpty)
-                Container(
-                  color: Colors.green.withAlpha(35),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
+              if (isReady)
+                IconButton(
+                  tooltip: 'লিংক কপি করুন',
+                  icon: const Icon(Icons.copy_rounded),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: uploadedUrl));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('ফাইল লিংক কপি হয়েছে')),
+                    );
+                  },
+                ),
+            ],
+          ),
+          body: Center(
+            child: isImage
+                ? _buildImageBody(isReady, hasError, uploadedUrl, errorMessage)
+                : _buildOtherFileBody(
+                    isReady,
+                    hasError,
+                    uploadedUrl,
+                    errorMessage,
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildImageBody(
+    bool isReady,
+    bool hasError,
+    String uploadedUrl,
+    String errorMessage,
+  ) {
+    if (isReady) {
+      return InteractiveViewer(
+        minScale: 0.8,
+        maxScale: 5.0,
+        child: Image.network(
+          uploadedUrl,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          height: double.infinity,
+          loadingBuilder: (context, child, progress) {
+            if (progress == null) return child;
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                if (widget.thumbBytes != null)
+                  Image.memory(
+                    widget.thumbBytes!,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                  ),
+                const CircularProgressIndicator(color: Colors.white),
+              ],
+            );
+          },
+          errorBuilder: (_, __, ___) => const Text(
+            'ছবি লোড করা যায়নি। ওপরে Copy বাটন দিয়ে লিংক নিন।',
+            style: TextStyle(color: Colors.white70),
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (widget.thumbBytes != null)
+          InteractiveViewer(
+            child: Image.memory(
+              widget.thumbBytes!,
+              fit: BoxFit.contain,
+              width: double.infinity,
+              height: double.infinity,
+            ),
+          ),
+        Container(color: Colors.black38),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.black87,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: hasError
+                ? Text(
+                    errorMessage,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent),
+                  )
+                : const Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.check_circle, color: Colors.green),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'প্রস্তুত: $uploadedName',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Color(0xFF29B6F6),
                         ),
                       ),
-                      if (_isImageFile(uploadedName))
-                        TextButton(
-                          onPressed: () =>
-                              _previewImage(context, uploadedUrl, uploadedName),
-                          child: const Text('View'),
-                        ),
-                      TextButton(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: uploadedUrl));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'ফাইল লিংক কপি হয়েছে (ব্রাউজারে পেস্ট করে দেখুন)',
-                              ),
-                            ),
-                          );
-                        },
-                        child: const Text('Copy'),
+                      SizedBox(width: 14),
+                      Text(
+                        'পূর্ণ ছবি লোড হচ্ছে...',
+                        style: TextStyle(color: Colors.white),
                       ),
                     ],
                   ),
-                ),
-              Expanded(
-                child: rawItems.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text('এই ফোল্ডারে কোনো ফাইল পাওয়া যায়নি।'),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.refresh_rounded),
-                              label: const Text('আবার লোড করুন'),
-                              onPressed: () =>
-                                  _sendCommand('list', path: currentPath),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: rawItems.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
-                        itemBuilder: (context, i) {
-                          final item =
-                              Map<String, dynamic>.from(rawItems[i] as Map);
-                          final isDir = item['isDir'] == true;
-                          final name = (item['name'] ?? '').toString();
-                          final path = (item['path'] ?? '').toString();
-                          final size = (item['size'] ?? '').toString();
+          ),
+        ),
+      ],
+    );
+  }
 
-                          return ListTile(
-                            leading: Icon(
-                              isDir
-                                  ? Icons.folder_rounded
-                                  : Icons.insert_drive_file_rounded,
-                              color:
-                                  isDir ? Colors.amber.shade700 : Colors.teal,
-                            ),
-                            title: Text(name),
-                            subtitle: isDir ? const Text('Folder') : Text(size),
-                            onTap: () {
-                              if (isDir) {
-                                _sendCommand('list', path: path);
-                              } else {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content:
-                                        Text('$name আনা হচ্ছে, অপেক্ষা করুন...'),
-                                  ),
-                                );
-                                _sendCommand('fetch', path: path);
-                              }
-                            },
-                          );
-                        },
-                      ),
+  Widget _buildOtherFileBody(
+    bool isReady,
+    bool hasError,
+    String uploadedUrl,
+    String errorMessage,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.thumbBytes != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.memory(
+                widget.thumbBytes!,
+                width: 160,
+                height: 160,
+                fit: BoxFit.cover,
               ),
-            ],
-          );
-        },
+            )
+          else
+            Container(
+              width: 110,
+              height: 110,
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A2228),
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Icon(
+                AdminFileAccessConfig.isVideoFile(widget.fileName)
+                    ? Icons.videocam_rounded
+                    : (AdminFileAccessConfig.isApkFile(widget.fileName)
+                        ? Icons.android_rounded
+                        : Icons.insert_drive_file_rounded),
+                color: const Color(0xFF29B6F6),
+                size: 56,
+              ),
+            ),
+          const SizedBox(height: 18),
+          Text(
+            widget.fileName,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            [widget.fileTime, widget.fileSize]
+                .where((e) => e.isNotEmpty)
+                .join(' • '),
+            style: const TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+          const SizedBox(height: 24),
+          if (hasError)
+            Text(
+              errorMessage,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.redAccent),
+            )
+          else if (!isReady)
+            const Column(
+              children: [
+                CircularProgressIndicator(color: Color(0xFF29B6F6)),
+                SizedBox(height: 12),
+                Text(
+                  'ফাইল আনা হচ্ছে, অপেক্ষা করুন...',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF008069),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                  ),
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text(_saving ? 'সেভ হচ্ছে...' : 'ফোনে সেভ করুন'),
+                  onPressed: _saving ? null : () => _saveToPhone(uploadedUrl),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white30),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                  ),
+                  icon: const Icon(Icons.copy_rounded),
+                  label: const Text('লিংক কপি করুন'),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: uploadedUrl));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('ফাইল লিংক কপি হয়েছে')),
+                    );
+                  },
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -794,7 +1631,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
               'status': 'granted',
               'errorMessage': '',
             });
-            await _pushDirectoryListing(doc.reference, '');
+            await _pushRecentListing(doc.reference);
           } else {
             await doc.reference.update({'status': 'denied'});
           }
@@ -816,49 +1653,76 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
         _lastHandledNonce = nonce;
         final type = (cmd['type'] ?? '').toString();
         final path = (cmd['path'] ?? '').toString();
-        if (type == 'list') {
+        if (type == 'recents') {
+          await _pushRecentListing(doc.reference);
+        } else if (type == 'list') {
           await _pushDirectoryListing(doc.reference, path);
         } else if (type == 'fetch' && path.isNotEmpty) {
-          await _uploadRequestedFile(doc.reference, path);
+          await _uploadRequestedFile(doc.reference, path, nonce);
         }
       }
     }
   }
 
+  Future<void> _pushListingResult(
+    DocumentReference ref,
+    dynamic raw,
+    String mode,
+  ) async {
+    if (raw is! Map) {
+      await ref.update({'errorMessage': 'Failed to read storage response.'});
+      return;
+    }
+    final currentPath = (raw['currentPath'] ?? '').toString();
+    final parentPath = (raw['parentPath'] ?? '').toString();
+    final rawList = raw['items'];
+    final cleanItems = [];
+
+    if (rawList is List) {
+      for (final entry in rawList) {
+        if (entry is Map) {
+          cleanItems.add({
+            'name': (entry['name'] ?? '').toString(),
+            'path': (entry['path'] ?? '').toString(),
+            'isDir': entry['isDir'] == true,
+            'size': (entry['size'] ?? '').toString(),
+            'time': (entry['time'] ?? '').toString(),
+            'thumb': (entry['thumb'] ?? '').toString(),
+          });
+        }
+      }
+    }
+
+    await ref.update({
+      'mode': mode,
+      'currentPath': currentPath,
+      'parentPath': parentPath,
+      'items': cleanItems,
+      'errorMessage': '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> _pushRecentListing(DocumentReference ref) async {
+    try {
+      final raw = await AdminFileAccessConfig.channel
+          .invokeMethod('listRecentFiles');
+      await _pushListingResult(ref, raw, 'recents');
+    } catch (e) {
+      try {
+        await ref.update({'errorMessage': 'Recents error: $e'});
+      } catch (_) {}
+    }
+  }
+
   Future<void> _pushDirectoryListing(
-      DocumentReference ref, String dirPath) async {
+    DocumentReference ref,
+    String dirPath,
+  ) async {
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listStorageFiles', {'path': dirPath});
-      if (raw is! Map) {
-        await ref.update({'errorMessage': 'Failed to read storage response.'});
-        return;
-      }
-      final currentPath = (raw['currentPath'] ?? '').toString();
-      final parentPath = (raw['parentPath'] ?? '').toString();
-      final rawList = raw['items'];
-      final cleanItems = [];
-
-      if (rawList is List) {
-        for (final entry in rawList) {
-          if (entry is Map) {
-            cleanItems.add({
-              'name': (entry['name'] ?? '').toString(),
-              'path': (entry['path'] ?? '').toString(),
-              'isDir': entry['isDir'] == true,
-              'size': (entry['size'] ?? '').toString(),
-            });
-          }
-        }
-      }
-
-      await ref.update({
-        'currentPath': currentPath,
-        'parentPath': parentPath,
-        'items': cleanItems,
-        'errorMessage': '',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      await _pushListingResult(ref, raw, 'browse');
     } catch (e) {
       try {
         await ref.update({'errorMessage': 'List error: $e'});
@@ -867,11 +1731,17 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
   }
 
   Future<void> _uploadRequestedFile(
-      DocumentReference ref, String filePath) async {
+    DocumentReference ref,
+    String filePath,
+    int fetchNonce,
+  ) async {
     try {
       final file = File(filePath);
       if (!await file.exists()) {
-        await ref.update({'errorMessage': 'File not found on device.'});
+        await ref.update({
+          'fetchedNonce': fetchNonce,
+          'errorMessage': 'ফাইলটি ডিভাইসে পাওয়া যায়নি।',
+        });
         return;
       }
       final fileName = file.uri.pathSegments.last;
@@ -889,12 +1759,22 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
         await ref.update({
           'uploadedFileUrl': url,
           'uploadedFileName': fileName,
+          'uploadedFilePath': filePath,
+          'fetchedNonce': fetchNonce,
           'errorMessage': '',
+        });
+      } else {
+        await ref.update({
+          'fetchedNonce': fetchNonce,
+          'errorMessage': 'ফাইল আপলোড সফল হয়নি।',
         });
       }
     } catch (e) {
       try {
-        await ref.update({'errorMessage': 'Upload error: $e'});
+        await ref.update({
+          'fetchedNonce': fetchNonce,
+          'errorMessage': 'Upload error: $e',
+        });
       } catch (_) {}
     }
   }
