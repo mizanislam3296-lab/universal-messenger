@@ -983,6 +983,13 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _isRemoteScreenSharing = false;
   bool _swapViews = false;
 
+  String _rtcStatus = 'Initializing...';
+
+  void _setRtcStatus(String msg) {
+    if (!mounted) return;
+    setState(() => _rtcStatus = msg);
+  }
+
   String? get _effectiveCallDocId =>
       widget.callDocId ?? widget.receiverIdForCleanup;
 
@@ -1091,7 +1098,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  Future<void> _attachRemoteTrack(MediaStreamTrack track, List<MediaStream> streams) async {
+  Future<void> _attachRemoteTrack(
+      MediaStreamTrack track, List<MediaStream> streams) async {
     if (_cleanedUp || _isHangingUp) return;
     track.enabled = true;
 
@@ -1110,16 +1118,19 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     }
 
     _remoteRenderer.srcObject = _remoteStream;
+    _setRtcStatus('Remote ${track.kind} active');
     await _applySpeakerRouting(_isSpeakerOn);
     if (mounted) setState(() {});
   }
 
   Future<void> _initWebRtc() async {
     try {
+      _setRtcStatus('Configuring audio...');
       await _configureAndroidAudio();
       await _localRenderer.initialize();
       await _remoteRenderer.initialize();
 
+      _setRtcStatus('Opening camera/mic...');
       final mediaConstraints = <String, dynamic>{
         'audio': {
           'echoCancellation': true,
@@ -1165,6 +1176,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
       _localRenderer.srcObject = stream;
 
+      _setRtcStatus('Creating peer connection...');
       final pc = await createPeerConnection(_rtcConfig);
       _peerConnection = pc;
 
@@ -1186,12 +1198,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           _hasRemoteVideoTrack = true;
         }
         _remoteRenderer.srcObject = stream;
+        _setRtcStatus('Remote stream added');
         _applySpeakerRouting(_isSpeakerOn);
         if (mounted) setState(() {});
       };
 
       pc.onIceConnectionState = (RTCIceConnectionState state) async {
         if (_cleanedUp || _isHangingUp) return;
+        _setRtcStatus(
+            'ICE: ${state.name.replaceAll("RTCIceConnectionState", "")}');
         if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
             state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
           _markLocallyConnected();
@@ -1207,7 +1222,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             await _sessionRef.set({
               'offer': {'sdp': restartOffer.sdp, 'type': restartOffer.type},
             }, SetOptions(merge: true));
-          } catch (_) {}
+            _setRtcStatus('ICE restart sent');
+          } catch (e) {
+            _setRtcStatus('RestartErr: $e');
+          }
         }
       };
 
@@ -1228,7 +1246,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         _sessionRef
             .collection(localCandCol)
             .add(candidate.toMap())
-            .catchError((_) {});
+            .catchError((e) {
+          _setRtcStatus('CandErr: $e');
+        });
       };
 
       _remoteCandidatesSub = _sessionRef
@@ -1252,14 +1272,20 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             }
           }
         }
+      }, onError: (e) {
+        _setRtcStatus('SubCandErr: $e');
       });
 
       if (widget.isCaller) {
+        _setRtcStatus('Creating offer...');
         final offer = await pc.createOffer(_sdpConstraints);
         await pc.setLocalDescription(offer);
         await _sessionRef.set({
           'offer': {'sdp': offer.sdp, 'type': offer.type},
         }, SetOptions(merge: true));
+        _setRtcStatus('Offer sent');
+      } else {
+        _setRtcStatus('Waiting for offer...');
       }
 
       _syncLocalMediaFlags();
@@ -1267,7 +1293,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       await _applySpeakerRouting(_isSpeakerOn);
 
       if (mounted) setState(() {});
-    } catch (_) {
+    } catch (e) {
+      _setRtcStatus('InitErr: $e');
       _listenForRemoteHangUp();
     }
   }
@@ -1590,7 +1617,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         otherName: widget.otherUserName ?? 'Call',
         isScreenSharing: true,
       );
-    } catch (_) {
+    } catch (e) {
+      _setRtcStatus('ScreenErr: $e');
       try {
         await _nativeChannel.invokeMethod('stopScreenShareService');
       } catch (_) {}
@@ -1624,11 +1652,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           );
           _remoteDescSet = true;
           await _flushPendingCandidates();
-        } catch (_) {}
+          _setRtcStatus('Answer applied');
+        } catch (e) {
+          _setRtcStatus('AnsErr: $e');
+        }
       } else if (!widget.isCaller && !_offerHandled && data['offer'] is Map) {
         _offerHandled = true;
         final off = data['offer'] as Map<String, dynamic>;
         try {
+          _setRtcStatus('Offer received');
           await _peerConnection?.setRemoteDescription(
             RTCSessionDescription(
               off['sdp']?.toString(),
@@ -1643,8 +1675,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             await _sessionRef.set({
               'answer': {'sdp': answer.sdp, 'type': answer.type},
             }, SetOptions(merge: true));
+            _setRtcStatus('Answer sent');
           }
-        } catch (_) {}
+        } catch (e) {
+          _setRtcStatus('OffErr: $e');
+        }
       }
 
       final videoUsers = data['videoUsers'];
@@ -2019,6 +2054,17 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _rtcStatus,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontSize: 11,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
                   ],
                 ),
               ),
