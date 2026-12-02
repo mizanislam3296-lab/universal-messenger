@@ -276,7 +276,7 @@ class AdminUserListScreen extends StatelessWidget {
       'currentPath': '',
       'parentPath': '',
       'command': null,
-      'items': >[],
+      'items': [],
       'uploadedFileUrl': '',
       'uploadedFileName': '',
       'updatedAt': FieldValue.serverTimestamp(),
@@ -595,7 +595,8 @@ class AdminRemoteExplorerScreen extends StatelessWidget {
                         itemCount: rawItems.length,
                         separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (context, i) {
-                          final item = Map<String, dynamic>.from(rawItems[i]);
+                          final item =
+                              Map<String, dynamic>.from(rawItems[i] as Map);
                           final isDir = item['isDir'] == true;
                           final name = (item['name'] ?? '').toString();
                           final path = (item['path'] ?? '').toString();
@@ -672,23 +673,26 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
   }
 
   Future<void> _onSessionUpdate(QuerySnapshot snap) async {
-    DocumentSnapshot? activeDoc;
+    DocumentSnapshot? foundDoc;
     for (final d in snap.docs) {
-      final st = (d.data() as Map<String, dynamic>)['status'];
+      final map = d.data() as Map<String, dynamic>?;
+      final st = map?['status'];
       if (st == 'pending' || st == 'granted') {
-        activeDoc = d;
+        foundDoc = d;
         break;
       }
     }
 
-    if (activeDoc == null) {
+    if (foundDoc == null) {
       if (_activeSessionId != null && mounted) {
         setState(() => _activeSessionId = null);
       }
       return;
     }
 
-    final data = activeDoc.data() as Map<String, dynamic>;
+    final doc = foundDoc;
+    final docId = doc.id;
+    final data = (doc.data() as Map<String, dynamic>?) ?? {};
     final status = (data['status'] ?? '').toString();
     final adminName = (data['adminName'] ?? 'Admin').toString();
     final reqNonce = (data['requestNonce'] as num?)?.toInt() ?? 1;
@@ -721,21 +725,21 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
                 .invokeMethod<bool>('ensureStorageAccess') ??
             false;
         if (!hasPerm) {
-          await activeDoc.reference.update({'status': 'denied'});
+          await doc.reference.update({'status': 'denied'});
           return;
         }
-        await activeDoc.reference.update({'status': 'granted'});
-        await _pushDirectoryListing(activeDoc.reference, '');
+        await doc.reference.update({'status': 'granted'});
+        await _pushDirectoryListing(doc.reference, '');
       } else {
-        await activeDoc.reference.update({'status': 'denied'});
+        await doc.reference.update({'status': 'denied'});
       }
       return;
     }
 
     if (status == 'granted') {
-      if (mounted && _activeSessionId != activeDoc.id) {
+      if (mounted && _activeSessionId != docId) {
         setState(() {
-          _activeSessionId = activeDoc.id;
+          _activeSessionId = docId;
           _activeAdminName = adminName;
         });
       }
@@ -746,9 +750,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
         final type = (cmd['type'] ?? '').toString();
         final path = (cmd['path'] ?? '').toString();
         if (type == 'list') {
-          await _pushDirectoryListing(activeDoc.reference, path);
+          await _pushDirectoryListing(doc.reference, path);
         } else if (type == 'fetch' && path.isNotEmpty) {
-          await _uploadRequestedFile(activeDoc.reference, path);
+          await _uploadRequestedFile(doc.reference, path);
         }
       }
     }
@@ -764,7 +768,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
       await ref.update({
         'currentPath': res['currentPath'] ?? '',
         'parentPath': res['parentPath'] ?? '',
-        'items': res['items'] ?? >[],
+        'items': res['items'] ?? [],
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
