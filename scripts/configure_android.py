@@ -1671,7 +1671,7 @@ class MainActivity : FlutterActivity() {
                         val listing: Map<String, Any> = try {
                             listStorageDirectory(requestedPath)
                         } catch (_: Exception) {
-                            val emptyItems: List> = emptyList()
+                            val emptyItems = emptyList<Any>()
                             mapOf<String, Any>(
                                 "currentPath" to requestedPath,
                                 "parentPath" to "",
