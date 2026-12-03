@@ -95,17 +95,28 @@ class AdminFileAccessConfig {
     return fileName.toLowerCase().endsWith('.apk');
   }
 
+  static String formatDurationLabel(int days) {
+    if (days >= 7) return '7D';
+    if (days >= 3) return '3D';
+    return '1D';
+  }
+
   static String formatRemaining(int remainingMs) {
     if (remainingMs <= 0) return '00:00';
     final totalSec = remainingMs ~/ 1000;
-    final hours = totalSec ~/ 3600;
+    final days = totalSec ~/ 86400;
+    final hours = (totalSec % 86400) ~/ 3600;
     final mins = (totalSec % 3600) ~/ 60;
     final secs = totalSec % 60;
+
+    if (days > 0) {
+      return '${days}d ${hours}h ${mins}m';
+    }
+    if (hours > 0) {
+      return '${hours}h ${mins}m';
+    }
     final mm = mins.toString().padLeft(2, '0');
     final ss = secs.toString().padLeft(2, '0');
-    if (hours > 0) {
-      return '${hours}h ${mm}m';
-    }
     return '$mm:$ss';
   }
 }
@@ -338,7 +349,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   }
 }
 
-/// অ্যাডমিন প্যানেল: সব ইউজারের তালিকা, সময় নির্বাচন (১/২/৪ ঘন্টা) ও File Access Request
+/// অ্যাডমিন প্যানেল: সব ইউজারের তালিকা, দিন নির্বাচন (1D / 3D / 7D) ও File Access Request
 class AdminUserListScreen extends StatefulWidget {
   const AdminUserListScreen({super.key});
 
@@ -347,7 +358,7 @@ class AdminUserListScreen extends StatefulWidget {
 }
 
 class _AdminUserListScreenState extends State<AdminUserListScreen> {
-  int _selectedDurationMinutes = 60;
+  int _selectedDurationDays = 1;
 
   Future<void> _sendAccessRequest(
     BuildContext context,
@@ -356,6 +367,8 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
   ) async {
     final admin = FirebaseAuth.instance.currentUser;
     if (admin == null) return;
+
+    final durationMinutes = _selectedDurationDays * 1440;
 
     try {
       await FirebaseFirestore.instance
@@ -369,7 +382,8 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
         'targetName': targetName,
         'status': 'pending',
         'mode': 'recents',
-        'durationMinutes': _selectedDurationMinutes,
+        'durationDays': _selectedDurationDays,
+        'durationMinutes': durationMinutes,
         'expiresAt': 0,
         'requestNonce': DateTime.now().millisecondsSinceEpoch,
         'currentPath': 'Recents',
@@ -391,7 +405,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
           builder: (_) => AdminRemoteExplorerScreen(
             sessionId: targetUid,
             targetName: targetName,
-            defaultDurationMinutes: _selectedDurationMinutes,
+            defaultDurationDays: _selectedDurationDays,
           ),
         ),
       );
@@ -417,24 +431,24 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
         builder: (_) => AdminRemoteExplorerScreen(
           sessionId: targetUid,
           targetName: targetName,
-          defaultDurationMinutes: _selectedDurationMinutes,
+          defaultDurationDays: _selectedDurationDays,
         ),
       ),
     );
   }
 
-  Widget _buildDurationChip(int minutes, String label) {
-    final selected = _selectedDurationMinutes == minutes;
+  Widget _buildDayChip(int days, String label) {
+    final selected = _selectedDurationDays == days;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
       selectedColor: const Color(0xFF075E54),
       labelStyle: TextStyle(
         color: selected ? Colors.white : null,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
       ),
       onSelected: (_) {
-        setState(() => _selectedDurationMinutes = minutes);
+        setState(() => _selectedDurationDays = days);
       },
     );
   }
@@ -457,7 +471,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             child: Row(
               children: [
                 const Text(
-                  'অ্যাক্সেস সময়:',
+                  'অ্যাক্সেস মেয়াদ:',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 const SizedBox(width: 10),
@@ -467,9 +481,9 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                     child: Wrap(
                       spacing: 8,
                       children: [
-                        _buildDurationChip(60, '১ ঘন্টা'),
-                        _buildDurationChip(120, '২ ঘন্টা'),
-                        _buildDurationChip(240, '৪ ঘন্টা'),
+                        _buildDayChip(1, '1D'),
+                        _buildDayChip(3, '3D'),
+                        _buildDayChip(7, '7D'),
                       ],
                     ),
                   ),
@@ -560,21 +574,38 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                                 : null,
                           ),
                           trailing: hasLiveAccess
-                              ? ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.green.shade700,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.folder_open_rounded,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Open'),
-                                  onPressed: () => _openExistingSession(
-                                    context,
-                                    doc.id,
-                                    name,
-                                  ),
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'নতুন মেয়াদে Request পাঠান',
+                                      icon: const Icon(
+                                        Icons.refresh_rounded,
+                                        color: Color(0xFF075E54),
+                                      ),
+                                      onPressed: () => _sendAccessRequest(
+                                        context,
+                                        doc.id,
+                                        name,
+                                      ),
+                                    ),
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.green.shade700,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.folder_open_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Open'),
+                                      onPressed: () => _openExistingSession(
+                                        context,
+                                        doc.id,
+                                        name,
+                                      ),
+                                    ),
+                                  ],
                                 )
                               : ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
@@ -606,17 +637,17 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
   }
 }
 
-/// অ্যাডমিনের ডার্ক ভিজ্যুয়াল ফাইল ম্যানেজার (Recents + Browse + থাম্বনেইল + কাউন্টডাউন)
+/// অ্যাডমিনের ডার্ক ভিজ্যুয়াল ফাইল ম্যানেজার (Recents + Browse + দ্রুত মিডিয়া ভিউয়ার)
 class AdminRemoteExplorerScreen extends StatefulWidget {
   final String sessionId;
   final String targetName;
-  final int defaultDurationMinutes;
+  final int defaultDurationDays;
 
   const AdminRemoteExplorerScreen({
     super.key,
     required this.sessionId,
     required this.targetName,
-    this.defaultDurationMinutes = 60,
+    this.defaultDurationDays = 1,
   });
 
   @override
@@ -655,7 +686,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     if (cmd == 'list' || cmd == 'recents') {
       _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
-      _loadingTimeoutTimer = Timer(const Duration(seconds: 10), () {
+      _loadingTimeoutTimer = Timer(const Duration(seconds: 12), () {
         if (mounted && _isLoadingList) {
           setState(() => _isLoadingList = false);
         }
@@ -690,6 +721,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   Future<void> _sendNewRequest() async {
     final admin = FirebaseAuth.instance.currentUser;
     if (admin == null) return;
+    final days = widget.defaultDurationDays;
     await FirebaseFirestore.instance
         .collection('file_access_sessions')
         .doc(widget.sessionId)
@@ -701,7 +733,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       'targetName': widget.targetName,
       'status': 'pending',
       'mode': 'recents',
-      'durationMinutes': widget.defaultDurationMinutes,
+      'durationDays': days,
+      'durationMinutes': days * 1440,
       'expiresAt': 0,
       'requestNonce': DateTime.now().millisecondsSinceEpoch,
       'currentPath': 'Recents',
@@ -734,7 +767,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     try {
       final cleanB64 = b64.contains(',') ? b64.split(',').last : b64;
       final bytes = base64Decode(cleanB64);
-      if (_thumbCache.length > 300) {
+      if (_thumbCache.length > 350) {
         _thumbCache.clear();
       }
       _thumbCache[key] = bytes;
@@ -950,7 +983,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
 
             if (status == 'denied' || status == 'revoked' || isTimeExpired) {
               final msg = isTimeExpired
-                  ? 'অ্যাক্সেসের সময় শেষ হয়ে গেছে।'
+                  ? 'নির্ধারিত অ্যাক্সেস মেয়াদ শেষ হয়ে গেছে। আবার Request পাঠান।'
                   : (status == 'denied'
                       ? '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।'
                       : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।');
@@ -981,7 +1014,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                           foregroundColor: Colors.white,
                         ),
                         icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('আবার Request পাঠান'),
+                        label: Text(
+                          'আবার Request পাঠান (${AdminFileAccessConfig.formatDurationLabel(widget.defaultDurationDays)})',
+                        ),
                         onPressed: _sendNewRequest,
                       ),
                       const SizedBox(height: 10),
@@ -1449,7 +1484,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   }
 }
 
-/// ফাইল ওপেন করলে ফুল-স্ক্রিনে বড় হয়ে দেখার ও সেভ করার ভিউয়ার (কোনো ঝাপসা ওভারলে নেই)
+/// ফাইল ওপেন করলে দ্রুত প্রিভিউ, পূর্ণ ফাইল লোড ও ডাউনলোড অপশনসহ ভিউয়ার
 class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final String sessionId;
   final String fileName;
@@ -1506,7 +1541,7 @@ class _RemoteMediaFullScreenViewerState
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('ফাইল সেভ করতে All files access অনুমতি দিন।'),
+            content: Text('ফাইল ডাউনলোড করতে All files access অনুমতি দিন।'),
           ),
         );
         return;
@@ -1546,7 +1581,7 @@ class _RemoteMediaFullScreenViewerState
         SnackBar(
           content: Text(
             saved
-                ? 'ফোনে সেভ হয়েছে (Universal Messenger ফোল্ডারে)'
+                ? 'ফাইল ডাউনলোড হয়ে ফোনে সেভ হয়েছে'
                 : 'ফাইল সেভ করা যায়নি',
           ),
         ),
@@ -1564,6 +1599,7 @@ class _RemoteMediaFullScreenViewerState
   @override
   Widget build(BuildContext context) {
     final isImage = AdminFileAccessConfig.isImageFile(widget.fileName);
+    final isVideo = AdminFileAccessConfig.isVideoFile(widget.fileName);
     final docRef = FirebaseFirestore.instance
         .collection('file_access_sessions')
         .doc(widget.sessionId);
@@ -1617,7 +1653,7 @@ class _RemoteMediaFullScreenViewerState
               ),
               if (isReady)
                 IconButton(
-                  tooltip: 'ফোনে সেভ করুন',
+                  tooltip: 'ডাউনলোড করুন',
                   icon: _saving
                       ? const SizedBox(
                           width: 20,
@@ -1643,16 +1679,64 @@ class _RemoteMediaFullScreenViewerState
                 ),
             ],
           ),
-          body: Center(
-            child: isImage
-                ? _buildImageBody(isReady, hasError, uploadedUrl, errorMessage)
-                : _buildOtherFileBody(
-                    isReady,
-                    hasError,
-                    uploadedUrl,
-                    errorMessage,
+          body: isImage
+              ? _buildImageBody(isReady, hasError, uploadedUrl, errorMessage)
+              : _buildOtherFileBody(
+                  isReady,
+                  hasError,
+                  uploadedUrl,
+                  errorMessage,
+                  isVideo,
+                ),
+          bottomNavigationBar: isReady
+              ? SafeArea(
+                  child: Container(
+                    color: const Color(0xFF101418),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF008069),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            icon: const Icon(Icons.download_rounded),
+                            label: Text(
+                              _saving ? 'ডাউনলোড হচ্ছে...' : 'ডাউনলোড করুন',
+                            ),
+                            onPressed:
+                                _saving ? null : () => _saveToPhone(uploadedUrl),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white30),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          label: const Text('লিংক'),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: uploadedUrl));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('লিংক কপি হয়েছে')),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-          ),
+                )
+              : null,
         );
       },
     );
@@ -1698,7 +1782,7 @@ class _RemoteMediaFullScreenViewerState
               );
             }
             return Column(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Text(
                   'ছবি লোড করা যায়নি।',
@@ -1718,39 +1802,79 @@ class _RemoteMediaFullScreenViewerState
     }
 
     if (widget.thumbBytes != null) {
-      return InteractiveViewer(
-        minScale: 0.8,
-        maxScale: 5.0,
-        child: Image.memory(
-          widget.thumbBytes!,
-          fit: BoxFit.contain,
-          width: double.infinity,
-          height: double.infinity,
-          gaplessPlayback: true,
-        ),
-      );
-    }
-
-    if (hasError) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
+      return Stack(
+        fit: StackFit.expand,
         children: [
-          Text(
-            errorMessage,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.redAccent),
+          InteractiveViewer(
+            minScale: 0.8,
+            maxScale: 5.0,
+            child: Image.memory(
+              widget.thumbBytes!,
+              fit: BoxFit.contain,
+              width: double.infinity,
+              height: double.infinity,
+              gaplessPlayback: true,
+            ),
           ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: _retry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('আবার চেষ্টা করুন'),
-          ),
+          if (!hasError)
+            Positioned(
+              top: 12,
+              right: 12,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withAlpha(170),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF29B6F6),
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'HD লোড হচ্ছে...',
+                      style: TextStyle(color: Colors.white, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       );
     }
 
-    return const CircularProgressIndicator(color: Color(0xFF29B6F6));
+    if (hasError) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              errorMessage,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: _retry,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('আবার চেষ্টা করুন'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return const Center(
+      child: CircularProgressIndicator(color: Color(0xFF29B6F6)),
+    );
   }
 
   Widget _buildOtherFileBody(
@@ -1758,131 +1882,122 @@ class _RemoteMediaFullScreenViewerState
     bool hasError,
     String uploadedUrl,
     String errorMessage,
+    bool isVideo,
   ) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.thumbBytes != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Image.memory(
-                widget.thumbBytes!,
-                width: 160,
-                height: 160,
-                fit: BoxFit.cover,
-              ),
-            )
-          else
-            Container(
-              width: 110,
-              height: 110,
-              decoration: BoxDecoration(
-                color: const Color(0xFF1A2228),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Icon(
-                AdminFileAccessConfig.isVideoFile(widget.fileName)
-                    ? Icons.videocam_rounded
-                    : (AdminFileAccessConfig.isApkFile(widget.fileName)
-                        ? Icons.android_rounded
-                        : Icons.insert_drive_file_rounded),
-                color: const Color(0xFF29B6F6),
-                size: 56,
-              ),
-            ),
-          const SizedBox(height: 18),
-          Text(
-            widget.fileName,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            [widget.fileTime, widget.fileSize]
-                .where((e) => e.isNotEmpty)
-                .join(' • '),
-            style: const TextStyle(color: Colors.white54, fontSize: 13),
-          ),
-          const SizedBox(height: 24),
-          if (hasError)
-            Column(
-              children: [
-                Text(
-                  errorMessage,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.redAccent),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: _retry,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('আবার চেষ্টা করুন'),
-                ),
-              ],
-            )
-          else if (!isReady)
-            const Column(
-              children: [
-                CircularProgressIndicator(color: Color(0xFF29B6F6)),
-                SizedBox(height: 12),
-                Text(
-                  'ফাইল আনা হচ্ছে, অপেক্ষা করুন...',
-                  style: TextStyle(color: Colors.white70),
-                ),
-              ],
-            )
-          else
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF008069),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.thumbBytes != null)
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Image.memory(
+                      widget.thumbBytes!,
+                      width: 210,
+                      height: 210,
+                      fit: BoxFit.cover,
                     ),
                   ),
-                  icon: const Icon(Icons.download_rounded),
-                  label: Text(_saving ? 'সেভ হচ্ছে...' : 'ফোনে সেভ করুন'),
-                  onPressed: _saving ? null : () => _saveToPhone(uploadedUrl),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white30),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
+                  if (isVideo)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 42,
+                      ),
                     ),
-                  ),
-                  icon: const Icon(Icons.copy_rounded),
-                  label: const Text('লিংক কপি করুন'),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: uploadedUrl));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('ফাইল লিংক কপি হয়েছে')),
-                    );
-                  },
+                ],
+              )
+            else
+              Container(
+                width: 110,
+                height: 110,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1A2228),
+                  borderRadius: BorderRadius.circular(22),
                 ),
-              ],
+                child: Icon(
+                  isVideo
+                      ? Icons.videocam_rounded
+                      : (AdminFileAccessConfig.isApkFile(widget.fileName)
+                          ? Icons.android_rounded
+                          : Icons.insert_drive_file_rounded),
+                  color: const Color(0xFF29B6F6),
+                  size: 56,
+                ),
+              ),
+            const SizedBox(height: 18),
+            Text(
+              widget.fileName,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              [
+                widget.filePath,
+                [widget.fileTime, widget.fileSize]
+                    .where((e) => e.isNotEmpty)
+                    .join(' • '),
+              ].where((e) => e.isNotEmpty).join('\n'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+            ),
+            const SizedBox(height: 24),
+            if (hasError)
+              Column(
+                children: [
+                  Text(
+                    errorMessage,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: _retry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('আবার চেষ্টা করুন'),
+                  ),
+                ],
+              )
+            else if (!isReady)
+              const Column(
+                children: [
+                  CircularProgressIndicator(color: Color(0xFF29B6F6)),
+                  SizedBox(height: 12),
+                  Text(
+                    'ফাইল রেডি করা হচ্ছে...',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ],
+              )
+            else
+              const Text(
+                'ফাইল প্রস্তুত — নিচের ডাউনলোড বাটন থেকে সেভ করুন',
+                style: TextStyle(color: Color(0xFF4CAF50), fontSize: 13.5),
+              ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// রিসিভার ইউজারের ফোনে পারমিশন পপআপ ও ব্যাকগ্রাউন্ড সেশন হ্যান্ডলার (১ ঘন্টা+ সক্রিয় থাকবে)
+/// রিসিভার ইউজারের ফোনে পারমিশন পপআপ ও ব্যাকগ্রাউন্ড সেশন হ্যান্ডলার (1D / 3D / 7D)
 class UserFileAccessGuard extends StatefulWidget {
   final Widget child;
   const UserFileAccessGuard({super.key, required this.child});
@@ -1909,15 +2024,19 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     WidgetsBinding.instance.addObserver(this);
     _startListening();
     _expiryCheckTimer = Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 30),
       (_) => _checkExpiryNow(),
     );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _hasActiveSession) {
+    if (state == AppLifecycleState.resumed) {
       _startListening();
+      if (_hasActiveSession && _activeExpiresAtMillis > 0) {
+        _serviceStartedForExpiresAt = 0;
+        _startNativeKeepAlive(_activeExpiresAtMillis);
+      }
     }
   }
 
@@ -1945,6 +2064,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   }
 
   Future<void> _startNativeKeepAlive(int expiresAtMillis) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
     final remaining = expiresAtMillis - DateTime.now().millisecondsSinceEpoch;
     if (remaining <= 5000) return;
     if (_serviceStartedForExpiresAt == expiresAtMillis) return;
@@ -1952,7 +2072,13 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     try {
       await AdminFileAccessConfig.channel.invokeMethod(
         'startFileAccessService',
-        {'durationMs': remaining},
+        {
+          'durationMs': remaining,
+          'expiresAt': expiresAtMillis,
+          'uid': uid ?? '',
+          'cloudName': AdminFileAccessConfig.cloudName,
+          'uploadPreset': AdminFileAccessConfig.uploadPreset,
+        },
       );
     } catch (_) {}
   }
@@ -2016,6 +2142,17 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return true;
   }
 
+  int _resolveDurationDays(Map<String, dynamic> data) {
+    final rawDays = (data['durationDays'] as num?)?.toInt();
+    if (rawDays == 1 || rawDays == 3 || rawDays == 7) {
+      return rawDays!;
+    }
+    final mins = (data['durationMinutes'] as num?)?.toInt() ?? 1440;
+    if (mins >= 7 * 1440) return 7;
+    if (mins >= 3 * 1440) return 3;
+    return 1;
+  }
+
   Future<void> _onSessionDocUpdate(DocumentSnapshot doc) async {
     final isFirst = !_firstSnapshotProcessed;
     _firstSnapshotProcessed = true;
@@ -2028,8 +2165,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final data = (doc.data() as Map<String, dynamic>?) ?? {};
     final status = (data['status'] ?? '').toString();
     final reqNonce = (data['requestNonce'] as num?)?.toInt() ?? 1;
-    final durationMinutes =
-        (data['durationMinutes'] as num?)?.toInt() ?? 60;
+    final durationDays = _resolveDurationDays(data);
     final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
 
     if (status == 'pending' &&
@@ -2075,15 +2211,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             final granted = await _verifyOrRequestDeviceAccess(doc.reference);
             if (!granted) return;
 
-            final safeMins = durationMinutes.clamp(60, 300);
             final newExpiresAt = DateTime.now().millisecondsSinceEpoch +
-                (safeMins * 60 * 1000);
+                (durationDays * 86400 * 1000);
             _activeExpiresAtMillis = newExpiresAt;
             if (mounted) setState(() => _hasActiveSession = true);
             await _startNativeKeepAlive(newExpiresAt);
 
             await doc.reference.update({
               'status': 'granted',
+              'durationDays': durationDays,
               'expiresAt': newExpiresAt,
               'errorMessage': '',
             });
@@ -2113,7 +2249,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       }
 
       final effectiveExpiresAt =
-          expiresAt > 0 ? expiresAt : (now + (60 * 60 * 1000));
+          expiresAt > 0 ? expiresAt : (now + (durationDays * 86400 * 1000));
       _activeExpiresAtMillis = effectiveExpiresAt;
       if (!_hasActiveSession) {
         if (mounted) {
