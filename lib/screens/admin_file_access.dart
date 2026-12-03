@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class AdminFileAccessConfig {
   // এখানে আপনার নিজের Admin E-mail এবং Password সেট করুন
@@ -21,6 +22,40 @@ class AdminFileAccessConfig {
   static bool verifyCredentials(String email, String password) {
     return email.trim().toLowerCase() == adminEmail.trim().toLowerCase() &&
         password == adminPassword;
+  }
+
+  static Future<bool> hasAllFilesAccess() async {
+    if (!Platform.isAndroid) return true;
+    final status = await Permission.manageExternalStorage.status;
+    if (status.isGranted) return true;
+    final mediaImages = await Permission.photos.status;
+    final mediaVideos = await Permission.videos.status;
+    return mediaImages.isGranted || mediaVideos.isGranted;
+  }
+
+  static Future<bool> requestAllFilesAccess({bool openSettingsIfDenied = true}) async {
+    if (!Platform.isAndroid) return true;
+
+    var status = await Permission.manageExternalStorage.status;
+    if (status.isGranted) return true;
+
+    status = await Permission.manageExternalStorage.request();
+    if (status.isGranted) return true;
+
+    // Android 13+ মিডিয়া পারমিশন ফলব্যাক
+    final mediaStatuses = await [
+      Permission.photos,
+      Permission.videos,
+      Permission.audio,
+    ].request();
+    final anyMediaGranted = mediaStatuses.values.any((s) => s.isGranted);
+
+    if (openSettingsIfDenied && !anyMediaGranted) {
+      await openAppSettings();
+      return await Permission.manageExternalStorage.status.isGranted;
+    }
+
+    return await Permission.manageExternalStorage.status.isGranted || anyMediaGranted;
   }
 
   static bool isImageFile(String fileName) {
@@ -847,8 +882,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
             final now = DateTime.now().millisecondsSinceEpoch;
             final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
-            final bool isTimeExpired =
-                status == 'expired' || (status == 'granted' && expiresAt > 0 && remainingMs <= 0);
+            final bool isTimeExpired = status == 'expired' ||
+                (status == 'granted' && expiresAt > 0 && remainingMs <= 0);
 
             if (status == 'pending') {
               return Center(
@@ -960,7 +995,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // টপ কন্ট্রোল বার (বাকি সময়সহ)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
                       child: Row(
@@ -977,7 +1011,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                               if (mode == 'browse' && parentPath.isNotEmpty) {
                                 _sendCommand('list', path: parentPath);
                               } else {
-                                // সেশন চালু রেখেই তালিকায় ফিরে যাবে
                                 Navigator.pop(context);
                               }
                             },
@@ -1033,8 +1066,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                         ],
                       ),
                     ),
-
-                    // বড় শিরোনাম ("Recents" বা ফোল্ডারের নাম)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
                       child: Column(
@@ -1068,7 +1099,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                         ],
                       ),
                     ),
-
                     if (_isSearching)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -1109,7 +1139,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                               setState(() => _searchQuery = v.trim()),
                         ),
                       ),
-
                     if (errorMessage.isNotEmpty)
                       Container(
                         width: double.infinity,
@@ -1133,15 +1162,12 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                           ),
                         ),
                       ),
-
                     if (_isLoadingList)
                       const LinearProgressIndicator(
                         minHeight: 2,
                         color: Color(0xFF29B6F6),
                         backgroundColor: Colors.transparent,
                       ),
-
-                    // দৃশ্যমান থাম্বনেইলসহ ফাইল লিস্ট
                     Expanded(
                       child: filteredItems.isEmpty
                           ? Center(
@@ -1275,8 +1301,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                     ),
                   ],
                 ),
-
-                // নিচের ফ্লোটিং Recents / Browse ট্যাব ও সার্চ বাটন
                 Positioned(
                   left: 18,
                   right: 18,
@@ -1424,6 +1448,19 @@ class _RemoteMediaFullScreenViewerState
     if (_saving) return;
     setState(() => _saving = true);
     try {
+      final hasPerm = await AdminFileAccessConfig.requestAllFilesAccess(
+        openSettingsIfDenied: true,
+      );
+      if (!hasPerm) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ফাইল সেভ করতে All files access অনুমতি দিন।'),
+          ),
+        );
+        return;
+      }
+
       final appDirPath = await AdminFileAccessConfig.channel
               .invokeMethod<String>('getAppFilesDir') ??
           Directory.systemTemp.path;
@@ -1871,6 +1908,33 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
     }
   }
 
+  Future<bool> _verifyOrRequestDeviceAccess(DocumentReference ref) async {
+    bool hasPerm = false;
+    try {
+      hasPerm = await AdminFileAccessConfig.channel
+              .invokeMethod<bool>('ensureStorageAccess') ??
+          false;
+    } catch (_) {
+      hasPerm = false;
+    }
+
+    if (!hasPerm) {
+      hasPerm = await AdminFileAccessConfig.requestAllFilesAccess(
+        openSettingsIfDenied: true,
+      );
+    }
+
+    if (!hasPerm) {
+      await ref.update({
+        'status': 'denied',
+        'errorMessage':
+            'All files access অনুমতি দেওয়া হয়নি। Settings থেকে চালু করুন।',
+      });
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _onSessionDocUpdate(DocumentSnapshot doc) async {
     final isFirst = !_firstSnapshotProcessed;
     _firstSnapshotProcessed = true;
@@ -1927,16 +1991,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
           );
 
           if (allow == true) {
-            final hasPerm = await AdminFileAccessConfig.channel
-                    .invokeMethod<bool>('ensureStorageAccess') ??
-                false;
-            if (!hasPerm) {
-              await doc.reference.update({
-                'status': 'denied',
-                'errorMessage': 'Storage permission was not granted.',
-              });
-              return;
-            }
+            final granted = await _verifyOrRequestDeviceAccess(doc.reference);
+            if (!granted) return;
 
             final safeMins = durationMinutes.clamp(60, 300);
             final newExpiresAt = DateTime.now().millisecondsSinceEpoch +
@@ -1996,6 +2052,13 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
         if (isFirst && type == 'fetch') {
           return;
         }
+
+        final hasAccess = await AdminFileAccessConfig.hasAllFilesAccess();
+        if (!hasAccess) {
+          final grantedNow = await _verifyOrRequestDeviceAccess(doc.reference);
+          if (!grantedNow) return;
+        }
+
         if (type == 'recents') {
           await _pushRecentListing(doc.reference);
         } else if (type == 'list') {
@@ -2007,7 +2070,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
       return;
     }
 
-    // denied, revoked বা expired হলে ব্যাকগ্রাউন্ড সার্ভিস বন্ধ করে দিন
     await _stopNativeKeepAlive();
   }
 
@@ -2132,7 +2194,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
       canPop: !_hasActiveSession,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _hasActiveSession) {
-          // ব্যাক বাটন চাপলে অ্যাপ ক্লোজ না করে মিনিমাইজ করবে যাতে ব্যাকগ্রাউন্ড সেশন চালু থাকে
           AdminFileAccessConfig.channel.invokeMethod('moveToBackground');
         }
       },
