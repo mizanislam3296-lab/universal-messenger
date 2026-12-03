@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:crypto/crypto.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
 
 class CallCleanupCoordinator {
@@ -886,61 +888,22 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   static const MethodChannel _nativeChannel =
       MethodChannel('com.universal.messenger/icon');
 
-  static const Map<String, dynamic> _rtcConfig = {
-    'iceServers': [
-      {'urls': 'stun:stun.l.google.com:19302'},
-      {'urls': 'stun:stun.relay.metered.ca:80'},
-      {
-        'urls': 'turn:global.relay.metered.ca:80',
-        'username': '00059873404afef2b338fe2b',
-        'credential': 'MaLfeCbGjpb75aYl',
-      },
-      {
-        'urls': 'turn:global.relay.metered.ca:80?transport=tcp',
-        'username': '00059873404afef2b338fe2b',
-        'credential': 'MaLfeCbGjpb75aYl',
-      },
-      {
-        'urls': 'turn:global.relay.metered.ca:443',
-        'username': '00059873404afef2b338fe2b',
-        'credential': 'MaLfeCbGjpb75aYl',
-      },
-      {
-        'urls': 'turns:global.relay.metered.ca:443?transport=tcp',
-        'username': '00059873404afef2b338fe2b',
-        'credential': 'MaLfeCbGjpb75aYl',
-      },
-    ],
-    'iceCandidatePoolSize': 10,
-    'iceTransportPolicy': 'all',
-    'sdpSemantics': 'unified-plan',
-  };
-
-  static const Map<String, dynamic> _sdpConstraints = {
-    'mandatory': {
-      'OfferToReceiveAudio': true,
-      'OfferToReceiveVideo': true,
-    },
-    'optional': [],
-  };
+  static const String _agoraAppId = 'fd64401e3f0a4f1da4ced0f27476787a';
+  static const String _agoraAppCertificate = '190324e146bc4b61843826ea9817f687';
 
   late final User _currentUser;
   late final _sessionRef =
       FirebaseFirestore.instance.collection('call_sessions').doc(widget.callID);
 
-  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
-  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
   final ValueNotifier<int> _elapsedSecondsNotifier = ValueNotifier<int>(0);
 
-  RTCPeerConnection? _peerConnection;
-  MediaStream? _localStream;
-  MediaStream? _remoteStream;
-  MediaStream? _screenStream;
-  RTCRtpSender? _videoSender;
+  RtcEngine? _engine;
+  int? _remoteUid;
+  bool _engineReady = false;
+  bool _hasRemoteVideoTrack = false;
 
   StreamSubscription<DocumentSnapshot>? _callDocSub;
   StreamSubscription<DocumentSnapshot>? _sessionDocSub;
-  StreamSubscription<QuerySnapshot>? _remoteCandidatesSub;
   Stream<DocumentSnapshot>? _otherUserStream;
   Timer? _durationTimer;
   Timer? _ringTimeoutTimer;
@@ -951,41 +914,32 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _isHangingUp = false;
   bool _callDocExisted = false;
   bool _isConnected = false;
-  bool _remoteDescSet = false;
-  bool _answerHandled = false;
-  bool _offerHandled = false;
-  bool _hasRemoteVideoTrack = false;
-  final List<RTCIceCandidate> _pendingRemoteCandidates = [];
   DateTime? _connectedAt;
 
-  // Controls
   bool _areControlsVisible = true;
   late bool _isSpeakerOn;
   late bool _isCameraOn;
   bool _isMuted = false;
-  bool _isFrontCamera = true;
   bool _isScreenSharing = false;
   bool _isRemoteCameraOn = false;
   bool _isRemoteScreenSharing = false;
   bool _swapViews = false;
 
-  String _rtcStatus = 'Initializing...';
-
-  void _setRtcStatus(String msg) {
-    if (!mounted) return;
-    setState(() => _rtcStatus = msg);
-  }
-
   String? get _effectiveCallDocId =>
       widget.callDocId ?? widget.receiverIdForCleanup;
 
+  String get _agoraChannelId {
+    final clean = widget.callID.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
+    if (clean.length <= 60) return clean;
+    return '${clean.substring(0, 30)}${clean.substring(clean.length - 30)}';
+  }
+
   bool get _hasRemoteVideo =>
-      _isRemoteCameraOn || _isRemoteScreenSharing || _hasRemoteVideoTrack;
+      _remoteUid != null &&
+      (_isRemoteCameraOn || _isRemoteScreenSharing || _hasRemoteVideoTrack);
 
   bool get _showVoiceAvatarOverlay =>
-      !widget.isVideoCall &&
-      !_isCameraOn &&
-      !_hasRemoteVideo;
+      !widget.isVideoCall && !_isCameraOn && !_hasRemoteVideo;
 
   bool get _controlsShown => _showVoiceAvatarOverlay || _areControlsVisible;
 
@@ -1062,234 +1016,116 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
     _setNativeCallState(true);
     _stopNativeRingtone();
-    _initWebRtc();
+    _initAgora();
   }
 
-  Future<void> _configureAndroidAudio() async {
+  Future<void> _initAgora() async {
     try {
-      await Helper.setAndroidAudioConfiguration(
-        AndroidAudioConfiguration(
-          androidAudioMode: AndroidAudioMode.inCommunication,
-          androidAudioFocusMode: AndroidAudioFocusMode.gain,
-          androidAudioStreamType: AndroidAudioStreamType.voiceCall,
-          androidAudioAttributesUsageType:
-              AndroidAudioAttributesUsageType.voiceCommunication,
-          androidAudioAttributesContentType:
-              AndroidAudioAttributesContentType.speech,
-        ),
-      );
-    } catch (_) {}
-    try {
-      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': true});
-    } catch (_) {}
-  }
-
-  Future<void> _attachRemoteTrack(
-      MediaStreamTrack track, List<MediaStream> streams) async {
-    if (_cleanedUp || _isHangingUp) return;
-    track.enabled = true;
-
-    if (streams.isNotEmpty) {
-      _remoteStream = streams.first;
-    } else {
-      _remoteStream ??= await createLocalMediaStream('remote_${widget.callID}');
-      final exists = _remoteStream!.getTracks().any((t) => t.id == track.id);
-      if (!exists) {
-        await _remoteStream!.addTrack(track);
-      }
-    }
-
-    if (track.kind == 'video') {
-      _hasRemoteVideoTrack = true;
-    }
-
-    _remoteRenderer.srcObject = _remoteStream;
-    _setRtcStatus('Remote ${track.kind} active');
-    await _applySpeakerRouting(_isSpeakerOn);
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _initWebRtc() async {
-    try {
-      _setRtcStatus('Configuring audio...');
-      await _configureAndroidAudio();
-      await _localRenderer.initialize();
-      await _remoteRenderer.initialize();
-
-      _setRtcStatus('Opening camera/mic...');
-      final mediaConstraints = <String, dynamic>{
-        'audio': {
-          'echoCancellation': true,
-          'noiseSuppression': true,
-          'autoGainControl': true,
-        },
-        'video': {
-          'facingMode': 'user',
-          'width': {'ideal': 640},
-          'height': {'ideal': 480},
-          'frameRate': {'ideal': 24},
-        },
-      };
-
-      MediaStream stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
-      } catch (_) {
-        stream = await navigator.mediaDevices.getUserMedia({
-          'audio': {
-            'echoCancellation': true,
-            'noiseSuppression': true,
-            'autoGainControl': true,
-          },
-          'video': false,
-        });
-      }
+      final engine = createAgoraRtcEngine();
+      await engine.initialize(const RtcEngineContext(
+        appId: _agoraAppId,
+        channelProfile: ChannelProfileType.channelProfileCommunication,
+      ));
 
       if (_cleanedUp || _isHangingUp) {
-        for (final t in stream.getTracks()) {
-          t.stop();
-        }
-        await stream.dispose();
+        await engine.release();
         return;
       }
 
-      _localStream = stream;
-      for (final track in stream.getAudioTracks()) {
-        track.enabled = !_isMuted;
-      }
-      for (final track in stream.getVideoTracks()) {
-        track.enabled = _isCameraOn;
-      }
-      _localRenderer.srcObject = stream;
+      _engine = engine;
 
-      _setRtcStatus('Creating peer connection...');
-      final pc = await createPeerConnection(_rtcConfig);
-      _peerConnection = pc;
-
-      for (final track in stream.getTracks()) {
-        final sender = await pc.addTrack(track, stream);
-        if (track.kind == 'video') {
-          _videoSender = sender;
-        }
-      }
-
-      pc.onTrack = (RTCTrackEvent event) {
-        _attachRemoteTrack(event.track, event.streams);
-      };
-
-      pc.onAddStream = (MediaStream stream) {
-        if (_cleanedUp || _isHangingUp) return;
-        _remoteStream = stream;
-        if (stream.getVideoTracks().isNotEmpty) {
-          _hasRemoteVideoTrack = true;
-        }
-        _remoteRenderer.srcObject = stream;
-        _setRtcStatus('Remote stream added');
-        _applySpeakerRouting(_isSpeakerOn);
-        if (mounted) setState(() {});
-      };
-
-      pc.onIceConnectionState = (RTCIceConnectionState state) async {
-        if (_cleanedUp || _isHangingUp) return;
-        _setRtcStatus(
-            'ICE: ${state.name.replaceAll("RTCIceConnectionState", "")}');
-        if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
-            state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
-          _markLocallyConnected();
-          await _applySpeakerRouting(_isSpeakerOn);
-        } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed &&
-            widget.isCaller) {
-          try {
-            final restartOffer = await pc.createOffer({
-              ..._sdpConstraints,
-              'iceRestart': true,
-            });
-            await pc.setLocalDescription(restartOffer);
-            await _sessionRef.set({
-              'offer': {'sdp': restartOffer.sdp, 'type': restartOffer.type},
-            }, SetOptions(merge: true));
-            _setRtcStatus('ICE restart sent');
-          } catch (e) {
-            _setRtcStatus('RestartErr: $e');
-          }
-        }
-      };
-
-      pc.onConnectionState = (RTCPeerConnectionState state) {
-        if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-          _markLocallyConnected();
-          _applySpeakerRouting(_isSpeakerOn);
-        }
-      };
-
-      final localCandCol =
-          widget.isCaller ? 'callerCandidates' : 'calleeCandidates';
-      final remoteCandCol =
-          widget.isCaller ? 'calleeCandidates' : 'callerCandidates';
-
-      pc.onIceCandidate = (RTCIceCandidate candidate) {
-        if (_cleanedUp || _isHangingUp || candidate.candidate == null) return;
-        _sessionRef
-            .collection(localCandCol)
-            .add(candidate.toMap())
-            .catchError((e) {
-          _setRtcStatus('CandErr: $e');
-        });
-      };
-
-      _remoteCandidatesSub = _sessionRef
-          .collection(remoteCandCol)
-          .snapshots()
-          .listen((snap) {
-        if (_cleanedUp || _isHangingUp) return;
-        for (final change in snap.docChanges) {
-          if (change.type == DocumentChangeType.added) {
-            final d = change.doc.data();
-            if (d == null) continue;
-            final cand = RTCIceCandidate(
-              d['candidate']?.toString(),
-              d['sdpMid']?.toString(),
-              (d['sdpMLineIndex'] as num?)?.toInt(),
-            );
-            if (_remoteDescSet) {
-              _peerConnection?.addCandidate(cand).catchError((_) {});
-            } else {
-              _pendingRemoteCandidates.add(cand);
+      engine.registerEventHandler(
+        RtcEngineEventHandler(
+          onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
+            if (_cleanedUp || _isHangingUp) return;
+            _remoteUid = remoteUid;
+            _markLocallyConnected();
+            if (mounted) setState(() {});
+          },
+          onUserOffline: (RtcConnection connection, int remoteUid,
+              UserOfflineReasonType reason) {
+            if (_cleanedUp || _isHangingUp) return;
+            if (_remoteUid == remoteUid) {
+              _remoteUid = null;
+              _hasRemoteVideoTrack = false;
+              if (mounted) setState(() {});
             }
-          }
-        }
-      }, onError: (e) {
-        _setRtcStatus('SubCandErr: $e');
-      });
+          },
+          onUserMuteVideo: (RtcConnection connection, int remoteUid, bool muted) {
+            if (_cleanedUp || _isHangingUp) return;
+            _remoteUid = remoteUid;
+            _hasRemoteVideoTrack = !muted;
+            if (mounted) setState(() {});
+          },
+          onRemoteVideoStateChanged: (
+            RtcConnection connection,
+            int remoteUid,
+            RemoteVideoState state,
+            RemoteVideoStateReason reason,
+            int elapsed,
+          ) {
+            if (_cleanedUp || _isHangingUp) return;
+            _remoteUid = remoteUid;
+            if (state == RemoteVideoState.remoteVideoStateStarting ||
+                state == RemoteVideoState.remoteVideoStateDecoding) {
+              _hasRemoteVideoTrack = true;
+            } else if (state == RemoteVideoState.remoteVideoStateStopped) {
+              _hasRemoteVideoTrack = false;
+            }
+            if (mounted) setState(() {});
+          },
+        ),
+      );
 
-      if (widget.isCaller) {
-        _setRtcStatus('Creating offer...');
-        final offer = await pc.createOffer(_sdpConstraints);
-        await pc.setLocalDescription(offer);
-        await _sessionRef.set({
-          'offer': {'sdp': offer.sdp, 'type': offer.type},
-        }, SetOptions(merge: true));
-        _setRtcStatus('Offer sent');
+      await engine.enableAudio();
+      await engine.enableVideo();
+      await engine.setVideoEncoderConfiguration(
+        const VideoEncoderConfiguration(
+          dimensions: VideoDimensions(width: 640, height: 480),
+          frameRate: 24,
+          bitrate: 0,
+        ),
+      );
+
+      if (_isCameraOn) {
+        await engine.enableLocalVideo(true);
+        await engine.startPreview();
       } else {
-        _setRtcStatus('Waiting for offer...');
+        await engine.enableLocalVideo(false);
       }
 
+      await engine.setEnableSpeakerphone(_isSpeakerOn);
+
+      final token = _AgoraTokenBuilder.buildRtcToken(
+        appId: _agoraAppId,
+        appCertificate: _agoraAppCertificate,
+        channelName: _agoraChannelId,
+        uid: 0,
+      );
+
+      await engine.joinChannel(
+        token: token,
+        channelId: _agoraChannelId,
+        uid: 0,
+        options: ChannelMediaOptions(
+          clientRoleType: ClientRoleType.clientRoleBroadcaster,
+          channelProfile: ChannelProfileType.channelProfileCommunication,
+          publishCameraTrack: _isCameraOn,
+          publishMicrophoneTrack: !_isMuted,
+          publishScreenCaptureVideo: false,
+          publishScreenCaptureAudio: false,
+          autoSubscribeAudio: true,
+          autoSubscribeVideo: true,
+        ),
+      );
+
+      _engineReady = true;
       _syncLocalMediaFlags();
       _listenForRemoteHangUp();
-      await _applySpeakerRouting(_isSpeakerOn);
-
       if (mounted) setState(() {});
-    } catch (e) {
-      _setRtcStatus('InitErr: $e');
+    } catch (_) {
       _listenForRemoteHangUp();
     }
-  }
-
-  Future<void> _flushPendingCandidates() async {
-    for (final c in _pendingRemoteCandidates) {
-      await _peerConnection?.addCandidate(c).catchError((_) {});
-    }
-    _pendingRemoteCandidates.clear();
   }
 
   void _markLocallyConnected({DateTime? serverTime, bool notifyUi = true}) {
@@ -1318,9 +1154,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (mounted && !_isHangingUp) {
-        setState(() {
-          _areControlsVisible = true;
-        });
+        setState(() => _areControlsVisible = true);
       }
     } else if (state == AppLifecycleState.detached) {
       _handleAppKilledDuringCall();
@@ -1331,66 +1165,34 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   void didChangeMetrics() {
     super.didChangeMetrics();
     if (mounted && !_isHangingUp && !_areControlsVisible) {
-      setState(() {
-        _areControlsVisible = true;
-      });
+      setState(() => _areControlsVisible = true);
     }
   }
 
   Future<void> _handleAppKilledDuringCall() async {
-    _stopAllMediaSynchronously();
-    await _disposeRtcResources();
+    await _disposeAgoraEngine();
     await _cleanupCallStatus();
   }
 
-  void _stopAllMediaSynchronously() {
-    try {
-      for (final t in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
-        t.enabled = false;
-        t.stop();
-      }
-    } catch (_) {}
-    try {
-      for (final t in _remoteStream?.getTracks() ?? <MediaStreamTrack>[]) {
-        t.enabled = false;
-        t.stop();
-      }
-    } catch (_) {}
-    try {
-      for (final t in _screenStream?.getTracks() ?? <MediaStreamTrack>[]) {
-        t.enabled = false;
-        t.stop();
-      }
-    } catch (_) {}
-    try {
-      _localRenderer.srcObject = null;
-      _remoteRenderer.srcObject = null;
-    } catch (_) {}
-  }
+  Future<void> _disposeAgoraEngine() async {
+    final engine = _engine;
+    _engine = null;
+    _engineReady = false;
+    if (engine == null) return;
 
-  Future<void> _disposeRtcResources() async {
-    _stopAllMediaSynchronously();
-    final screen = _screenStream;
-    final local = _localStream;
-    final remote = _remoteStream;
-    final pc = _peerConnection;
-    _screenStream = null;
-    _localStream = null;
-    _remoteStream = null;
-    _peerConnection = null;
-
+    if (_isScreenSharing) {
+      try {
+        await engine.stopScreenCapture();
+      } catch (_) {}
+    }
     try {
-      await screen?.dispose();
+      await engine.stopPreview();
     } catch (_) {}
     try {
-      await local?.dispose();
+      await engine.leaveChannel();
     } catch (_) {}
     try {
-      await remote?.dispose();
-    } catch (_) {}
-    try {
-      await pc?.close();
-      await pc?.dispose();
+      await engine.release();
     } catch (_) {}
     try {
       await _nativeChannel.invokeMethod('setCallAudioMode', {'active': false});
@@ -1404,12 +1206,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _elapsedSecondsNotifier.dispose();
     WidgetsBinding.instance.removeObserver(this);
     CallCleanupCoordinator.detachActiveCall(_handleAppKilledDuringCall);
-    _remoteCandidatesSub?.cancel();
     _callDocSub?.cancel();
     _sessionDocSub?.cancel();
-    _disposeRtcResources();
-    _localRenderer.dispose();
-    _remoteRenderer.dispose();
+    _disposeAgoraEngine();
     _cleanupCallStatus();
     super.dispose();
   }
@@ -1424,21 +1223,13 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  Future<void> _applySpeakerRouting(bool speakerOn) async {
-    try {
-      await Helper.setSpeakerphoneOn(speakerOn);
-    } catch (_) {}
-    try {
-      await _nativeChannel
-          .invokeMethod('setSpeakerphone', {'enabled': speakerOn});
-    } catch (_) {}
-  }
-
   Future<void> _toggleSpeaker() async {
     HapticFeedback.selectionClick();
     final next = !_isSpeakerOn;
     setState(() => _isSpeakerOn = next);
-    await _applySpeakerRouting(next);
+    try {
+      await _engine?.setEnableSpeakerphone(next);
+    } catch (_) {}
   }
 
   Future<void> _toggleCamera() async {
@@ -1454,35 +1245,38 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     if (next) {
       CallCleanupCoordinator.updateActiveCallMeta({'isVideo': true});
     }
-    final tracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
-    for (final t in tracks) {
-      t.enabled = next;
-    }
-    if (tracks.isNotEmpty && _videoSender != null) {
-      try {
-        await _videoSender!.replaceTrack(tracks.first);
-      } catch (_) {}
-    }
+    try {
+      await _engine?.enableLocalVideo(next);
+      await _engine?.muteLocalVideoStream(!next);
+      if (next) {
+        await _engine?.startPreview();
+      } else {
+        await _engine?.stopPreview();
+      }
+      await _engine?.updateChannelMediaOptions(
+        ChannelMediaOptions(
+          publishCameraTrack: next,
+          publishScreenCaptureVideo: false,
+        ),
+      );
+    } catch (_) {}
     _syncLocalMediaFlags();
   }
 
-  void _toggleMute() {
+  Future<void> _toggleMute() async {
     HapticFeedback.selectionClick();
     final nextMuted = !_isMuted;
     setState(() => _isMuted = nextMuted);
-    for (final t in _localStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
-      t.enabled = !nextMuted;
-    }
+    try {
+      await _engine?.muteLocalAudioStream(nextMuted);
+    } catch (_) {}
   }
 
   Future<void> _flipCamera() async {
     if (!_isCameraOn) return;
     HapticFeedback.selectionClick();
-    final tracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
-    if (tracks.isEmpty) return;
     try {
-      await Helper.switchCamera(tracks.first);
-      setState(() => _isFrontCamera = !_isFrontCamera);
+      await _engine?.switchCamera();
     } catch (_) {}
   }
 
@@ -1521,22 +1315,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _stopScreenSharingImmediately() async {
-    if (!_isScreenSharing && _screenStream == null) return;
+    if (!_isScreenSharing) return;
     try {
-      for (final t in _screenStream?.getTracks() ?? <MediaStreamTrack>[]) {
-        t.stop();
+      await _engine?.stopScreenCapture();
+      await _engine?.updateChannelMediaOptions(
+        ChannelMediaOptions(
+          publishCameraTrack: _isCameraOn,
+          publishScreenCaptureVideo: false,
+          publishScreenCaptureAudio: false,
+        ),
+      );
+      if (_isCameraOn) {
+        await _engine?.enableLocalVideo(true);
+        await _engine?.startPreview();
       }
-      await _screenStream?.dispose();
-      _screenStream = null;
     } catch (_) {}
-
-    final camTracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
-    if (camTracks.isNotEmpty) {
-      camTracks.first.enabled = _isCameraOn;
-      try {
-        await _videoSender?.replaceTrack(camTracks.first);
-      } catch (_) {}
-    }
 
     try {
       await _nativeChannel.invokeMethod('stopScreenShareService');
@@ -1562,34 +1355,32 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       return;
     }
 
+    if (_engine == null) return;
+
     try {
       await _nativeChannel.invokeMethod('suppressPipOnce', true);
       await _nativeChannel.invokeMethod('setScreenSharing', {'active': true});
 
-      final screenStream = await navigator.mediaDevices.getDisplayMedia({
-        'video': true,
-        'audio': false,
-      });
-
-      final screenTracks = screenStream.getVideoTracks();
-      if (screenTracks.isEmpty) {
-        await screenStream.dispose();
-        return;
-      }
-
-      _screenStream = screenStream;
       if (_isCameraOn) {
         _isCameraOn = false;
-        for (final t in _localStream?.getVideoTracks() ?? <MediaStreamTrack>[]) {
-          t.enabled = false;
-        }
+        await _engine?.stopPreview();
+        await _engine?.enableLocalVideo(false);
       }
 
-      await _videoSender?.replaceTrack(screenTracks.first);
+      await _engine?.startScreenCapture(
+        const ScreenCaptureParameters2(
+          captureAudio: false,
+          captureVideo: true,
+        ),
+      );
 
-      screenTracks.first.onEnded = () {
-        _stopScreenSharingImmediately();
-      };
+      await _engine?.updateChannelMediaOptions(
+        const ChannelMediaOptions(
+          publishCameraTrack: false,
+          publishScreenCaptureVideo: true,
+          publishScreenCaptureAudio: false,
+        ),
+      );
 
       if (mounted) {
         setState(() {
@@ -1603,9 +1394,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         otherName: widget.otherUserName ?? 'Call',
         isScreenSharing: true,
       );
-    } catch (e) {
-      _setRtcStatus('ScreenErr: $e');
+    } catch (_) {
       try {
+        await _engine?.stopScreenCapture();
         await _nativeChannel.invokeMethod('stopScreenShareService');
       } catch (_) {}
     }
@@ -1614,7 +1405,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   void _listenForRemoteHangUp() {
     final currentUid = _currentUser.uid;
 
-    _sessionDocSub = _sessionRef.snapshots().listen((snap) async {
+    _sessionDocSub = _sessionRef.snapshots().listen((snap) {
       if (_remoteEnded || _cleanedUp || _isHangingUp || !snap.exists) return;
       final data = snap.data();
       if (data == null) return;
@@ -1623,49 +1414,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       if (status == 'accepted') {
         final ts = data['connectedAt'] as Timestamp?;
         _markLocallyConnected(serverTime: ts?.toDate());
-      }
-
-      // WebRTC SDP Handshake
-      if (widget.isCaller && !_answerHandled && data['answer'] is Map) {
-        _answerHandled = true;
-        final ans = data['answer'] as Map<String, dynamic>;
-        try {
-          await _peerConnection?.setRemoteDescription(
-            RTCSessionDescription(
-              ans['sdp']?.toString(),
-              ans['type']?.toString(),
-            ),
-          );
-          _remoteDescSet = true;
-          await _flushPendingCandidates();
-          _setRtcStatus('Answer applied');
-        } catch (e) {
-          _setRtcStatus('AnsErr: $e');
-        }
-      } else if (!widget.isCaller && !_offerHandled && data['offer'] is Map) {
-        _offerHandled = true;
-        final off = data['offer'] as Map<String, dynamic>;
-        try {
-          _setRtcStatus('Offer received');
-          await _peerConnection?.setRemoteDescription(
-            RTCSessionDescription(
-              off['sdp']?.toString(),
-              off['type']?.toString(),
-            ),
-          );
-          _remoteDescSet = true;
-          await _flushPendingCandidates();
-          final answer = await _peerConnection?.createAnswer(_sdpConstraints);
-          if (answer != null) {
-            await _peerConnection?.setLocalDescription(answer);
-            await _sessionRef.set({
-              'answer': {'sdp': answer.sdp, 'type': answer.type},
-            }, SetOptions(merge: true));
-            _setRtcStatus('Answer sent');
-          }
-        } catch (e) {
-          _setRtcStatus('OffErr: $e');
-        }
       }
 
       final videoUsers = data['videoUsers'];
@@ -1776,7 +1524,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     _durationTimer?.cancel();
 
-    _stopAllMediaSynchronously();
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.stopNativeCallRingtone();
     NotificationAndPresenceService.clearCallNotifications();
@@ -1788,7 +1535,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
     }
 
-    unawaited(_disposeRtcResources());
+    unawaited(_disposeAgoraEngine());
     unawaited(_cleanupCallStatus(
       sendMissedPush: widget.isCaller && !_isConnected,
     ));
@@ -1802,7 +1549,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     _durationTimer?.cancel();
 
-    _stopAllMediaSynchronously();
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.stopNativeCallRingtone();
     NotificationAndPresenceService.clearCallNotifications();
@@ -1814,7 +1560,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
     }
 
-    unawaited(_disposeRtcResources());
+    unawaited(_disposeAgoraEngine());
     unawaited(_setNativeCallState(false));
     unawaited(_stopNativeRingtone());
     unawaited(_recordCallLog(sendMissedPush: false));
@@ -1866,6 +1612,41 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   void _toggleControlsVisibility() {
     if (_showVoiceAvatarOverlay || _isScreenSharing) return;
     setState(() => _areControlsVisible = !_areControlsVisible);
+  }
+
+  Widget _buildLocalVideoView() {
+    if (!_engineReady || _engine == null) {
+      return const ColoredBox(color: Colors.black);
+    }
+    return AgoraVideoView(
+      key: const ValueKey('agora_local_view'),
+      controller: VideoViewController(
+        rtcEngine: _engine!,
+        canvas: const VideoCanvas(
+          uid: 0,
+          renderMode: RenderModeType.renderModeHidden,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemoteVideoView() {
+    if (!_engineReady || _engine == null || _remoteUid == null) {
+      return const ColoredBox(color: Colors.black);
+    }
+    return AgoraVideoView(
+      key: ValueKey('agora_remote_$_remoteUid'),
+      controller: VideoViewController.remote(
+        rtcEngine: _engine!,
+        canvas: VideoCanvas(
+          uid: _remoteUid!,
+          renderMode: _isRemoteScreenSharing
+              ? RenderModeType.renderModeFit
+              : RenderModeType.renderModeHidden,
+        ),
+        connection: RtcConnection(channelId: _agoraChannelId),
+      ),
+    );
   }
 
   Widget _buildCenterAvatar() {
@@ -2040,17 +1821,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _rtcStatus,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.amberAccent,
-                        fontSize: 11,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -2244,11 +2014,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
     final showLocalAsMain =
         (_swapViews && _isCameraOn) || (!_hasRemoteVideo && _isCameraOn);
-    final mainRenderer = showLocalAsMain ? _localRenderer : _remoteRenderer;
-    final pipRenderer = showLocalAsMain ? _remoteRenderer : _localRenderer;
-    final mainFit = _isRemoteScreenSharing && !showLocalAsMain
-        ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-        : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover;
 
     return PopScope(
       canPop: _allowPop,
@@ -2262,7 +2027,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            // 1. Main Fullscreen Video / Screen Share Canvas
             if (!_showVoiceAvatarOverlay)
               Positioned.fill(
                 child: GestureDetector(
@@ -2271,11 +2035,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                   child: Container(
                     color: Colors.black,
                     child: (_hasRemoteVideo || _isCameraOn)
-                        ? RTCVideoView(
-                            mainRenderer,
-                            objectFit: mainFit,
-                            mirror: (showLocalAsMain && _isFrontCamera),
-                          )
+                        ? (showLocalAsMain
+                            ? _buildLocalVideoView()
+                            : _buildRemoteVideoView())
                         : Center(
                             child: Transform.scale(
                               scale: isPipMode ? 0.55 : 1.0,
@@ -2285,8 +2047,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-
-            // 2. Voice Call Background & Avatar
             if (_showVoiceAvatarOverlay)
               Positioned.fill(
                 child: Container(
@@ -2325,8 +2085,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-
-            // 3. Picture-in-Picture Small Preview (Hidden during OS PiP mode)
             if (!isPipMode &&
                 _isCameraOn &&
                 _hasRemoteVideo &&
@@ -2346,18 +2104,13 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                         border: Border.all(color: Colors.white38, width: 1.5),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: RTCVideoView(
-                        pipRenderer,
-                        objectFit:
-                            RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                        mirror: (!showLocalAsMain && _isFrontCamera),
-                      ),
+                      child: showLocalAsMain
+                          ? _buildRemoteVideoView()
+                          : _buildLocalVideoView(),
                     ),
                   ),
                 ),
               ),
-
-            // 4. Smoothly animated Top Bar
             if (!isPipMode)
               Positioned(
                 top: 0,
@@ -2377,8 +2130,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-
-            // 5. Smoothly animated 5-button Pill Bar
             if (!isPipMode)
               Positioned(
                 bottom: 0,
@@ -2398,8 +2149,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-
-            // 6. Local Screen Sharing Overlay
             if (_isScreenSharing)
               Positioned.fill(
                 child: _buildMessengerScreenSharingOverlay(),
@@ -2460,4 +2209,94 @@ class _WhatsAppDoodlePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _AgoraTokenBuilder {
+  static String buildRtcToken({
+    required String appId,
+    required String appCertificate,
+    required String channelName,
+    int uid = 0,
+    int expireSeconds = 86400,
+  }) {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final salt = Random.secure().nextInt(99999999) + 1;
+    final ts = now + 86400;
+    final expireTs = now + expireSeconds;
+    final uidStr = uid == 0 ? '' : uid.toString();
+
+    final privileges = <int, int>{
+      1: expireTs,
+      2: expireTs,
+      3: expireTs,
+      4: expireTs,
+    };
+
+    final message = <int>[
+      ..._packUint32(salt),
+      ..._packUint32(ts),
+      ..._packMapUint32(privileges),
+    ];
+
+    final appIdBytes = utf8.encode(appId);
+    final channelBytes = utf8.encode(channelName);
+    final uidBytes = utf8.encode(uidStr);
+
+    final toSign = <int>[
+      ...appIdBytes,
+      ...channelBytes,
+      ...uidBytes,
+      ...message,
+    ];
+
+    final signature =
+        Hmac(sha256, utf8.encode(appCertificate)).convert(toSign).bytes;
+    final crcChannel = _crc32(channelBytes);
+    final crcUid = _crc32(uidBytes);
+
+    final content = <int>[
+      ..._packBytes(signature),
+      ..._packUint32(crcChannel),
+      ..._packUint32(crcUid),
+      ..._packBytes(message),
+    ];
+
+    return '006$appId${base64Encode(content)}';
+  }
+
+  static List<int> _packUint16(int v) => [v & 0xFF, (v >> 8) & 0xFF];
+
+  static List<int> _packUint32(int v) => [
+        v & 0xFF,
+        (v >> 8) & 0xFF,
+        (v >> 16) & 0xFF,
+        (v >> 24) & 0xFF,
+      ];
+
+  static List<int> _packBytes(List<int> b) => [..._packUint16(b.length), ...b];
+
+  static List<int> _packMapUint32(Map<int, int> map) {
+    final keys = map.keys.toList()..sort();
+    final out = <int>[..._packUint16(keys.length)];
+    for (final k in keys) {
+      out.addAll(_packUint16(k));
+      out.addAll(_packUint32(map[k]!));
+    }
+    return out;
+  }
+
+  static int _crc32(List<int> bytes) {
+    int crc = 0xFFFFFFFF;
+    for (final b in bytes) {
+      crc ^= b;
+      for (int i = 0; i < 8; i++) {
+        if ((crc & 1) != 0) {
+          crc = (crc >> 1) ^ 0xEDB88320;
+        } else {
+          crc = crc >> 1;
+        }
+      }
+    }
+    return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+  }
 }
