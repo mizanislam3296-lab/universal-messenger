@@ -655,7 +655,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     if (cmd == 'list' || cmd == 'recents') {
       _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
-      _loadingTimeoutTimer = Timer(const Duration(seconds: 12), () {
+      _loadingTimeoutTimer = Timer(const Duration(seconds: 10), () {
         if (mounted && _isLoadingList) {
           setState(() => _isLoadingList = false);
         }
@@ -734,7 +734,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     try {
       final cleanB64 = b64.contains(',') ? b64.split(',').last : b64;
       final bytes = base64Decode(cleanB64);
-      if (_thumbCache.length > 250) {
+      if (_thumbCache.length > 300) {
         _thumbCache.clear();
       }
       _thumbCache[key] = bytes;
@@ -1118,9 +1118,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                           Text(
                             mode == 'recents'
                                 ? 'Recent Files (${filteredItems.length})'
-                                : (currentPath.isEmpty
-                                    ? '/storage/emulated/0'
-                                    : currentPath),
+                                : '${currentPath.isEmpty ? '/storage/emulated/0' : currentPath} • ${filteredItems.length} items',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1451,7 +1449,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   }
 }
 
-/// ফাইল ওপেন করলে ফুল-স্ক্রিনে বড় হয়ে দেখার ও সেভ করার ভিউয়ার
+/// ফাইল ওপেন করলে ফুল-স্ক্রিনে বড় হয়ে দেখার ও সেভ করার ভিউয়ার (কোনো ঝাপসা ওভারলে নেই)
 class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final String sessionId;
   final String fileName;
@@ -1588,7 +1586,7 @@ class _RemoteMediaFullScreenViewerState
         return Scaffold(
           backgroundColor: Colors.black,
           appBar: AppBar(
-            backgroundColor: Colors.black87,
+            backgroundColor: Colors.black,
             foregroundColor: Colors.white,
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1675,105 +1673,84 @@ class _RemoteMediaFullScreenViewerState
           fit: BoxFit.contain,
           width: double.infinity,
           height: double.infinity,
+          gaplessPlayback: true,
           loadingBuilder: (context, child, progress) {
             if (progress == null) return child;
-            return Stack(
-              alignment: Alignment.center,
-              children: [
-                if (widget.thumbBytes != null)
-                  Image.memory(
+            return widget.thumbBytes != null
+                ? Image.memory(
                     widget.thumbBytes!,
                     fit: BoxFit.contain,
                     width: double.infinity,
-                  ),
-                const CircularProgressIndicator(color: Colors.white),
+                    height: double.infinity,
+                    gaplessPlayback: true,
+                  )
+                : const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  );
+          },
+          errorBuilder: (_, __, ___) {
+            if (widget.thumbBytes != null) {
+              return Image.memory(
+                widget.thumbBytes!,
+                fit: BoxFit.contain,
+                width: double.infinity,
+                height: double.infinity,
+              );
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'ছবি লোড করা যায়নি।',
+                  style: TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  onPressed: _retry,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('আবার চেষ্টা করুন'),
+                ),
               ],
             );
           },
-          errorBuilder: (_, __, ___) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'ছবি লোড করা যায়নি।',
-                style: TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 10),
-              ElevatedButton.icon(
-                onPressed: _retry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('আবার চেষ্টা করুন'),
-              ),
-            ],
-          ),
         ),
       );
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (widget.thumbBytes != null)
-          InteractiveViewer(
-            child: Image.memory(
-              widget.thumbBytes!,
-              fit: BoxFit.contain,
-              width: double.infinity,
-              height: double.infinity,
-            ),
-          ),
-        Container(color: Colors.black38),
-        Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              color: Colors.black87,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white12),
-            ),
-            child: hasError
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        errorMessage,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.redAccent),
-                      ),
-                      const SizedBox(height: 12),
-                      ElevatedButton.icon(
-                        onPressed: _retry,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('আবার চেষ্টা করুন'),
-                      ),
-                    ],
-                  )
-                : const Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: Color(0xFF29B6F6),
-                            ),
-                          ),
-                          SizedBox(width: 14),
-                          Text(
-                            'পূর্ণ ছবি লোড হচ্ছে...',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-          ),
+    if (widget.thumbBytes != null) {
+      return InteractiveViewer(
+        minScale: 0.8,
+        maxScale: 5.0,
+        child: Image.memory(
+          widget.thumbBytes!,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
         ),
-      ],
-    );
+      );
+    }
+
+    if (hasError) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            errorMessage,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.redAccent),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            onPressed: _retry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('আবার চেষ্টা করুন'),
+          ),
+        ],
+      );
+    }
+
+    return const CircularProgressIndicator(color: Color(0xFF29B6F6));
   }
 
   Widget _buildOtherFileBody(
@@ -2188,26 +2165,48 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     if (rawList is List) {
       for (final entry in rawList) {
         if (entry is Map) {
+          final thumbStr = (entry['thumb'] ?? '').toString();
           cleanItems.add({
             'name': (entry['name'] ?? '').toString(),
             'path': (entry['path'] ?? '').toString(),
             'isDir': entry['isDir'] == true,
             'size': (entry['size'] ?? '').toString(),
             'time': (entry['time'] ?? '').toString(),
-            'thumb': (entry['thumb'] ?? '').toString(),
+            'thumb': thumbStr.length > 45000 ? '' : thumbStr,
           });
         }
       }
     }
 
-    await ref.update({
-      'mode': mode,
-      'currentPath': currentPath,
-      'parentPath': parentPath,
-      'items': cleanItems,
-      'errorMessage': '',
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    try {
+      await ref.update({
+        'mode': mode,
+        'currentPath': currentPath,
+        'parentPath': parentPath,
+        'items': cleanItems,
+        'errorMessage': '',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      final lightItems = cleanItems
+          .map((e) => {
+                'name': e['name'],
+                'path': e['path'],
+                'isDir': e['isDir'],
+                'size': e['size'],
+                'time': e['time'],
+                'thumb': '',
+              })
+          .toList();
+      await ref.update({
+        'mode': mode,
+        'currentPath': currentPath,
+        'parentPath': parentPath,
+        'items': lightItems,
+        'errorMessage': '',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   Future<void> _pushRecentListing(DocumentReference ref) async {
