@@ -33,7 +33,9 @@ class AdminFileAccessConfig {
     return mediaImages.isGranted || mediaVideos.isGranted;
   }
 
-  static Future<bool> requestAllFilesAccess({bool openSettingsIfDenied = true}) async {
+  static Future<bool> requestAllFilesAccess({
+    bool openSettingsIfDenied = true,
+  }) async {
     if (!Platform.isAndroid) return true;
 
     var status = await Permission.manageExternalStorage.status;
@@ -42,7 +44,6 @@ class AdminFileAccessConfig {
     status = await Permission.manageExternalStorage.request();
     if (status.isGranted) return true;
 
-    // Android 13+ মিডিয়া পারমিশন ফলব্যাক
     final mediaStatuses = await [
       Permission.photos,
       Permission.videos,
@@ -55,7 +56,8 @@ class AdminFileAccessConfig {
       return await Permission.manageExternalStorage.status.isGranted;
     }
 
-    return await Permission.manageExternalStorage.status.isGranted || anyMediaGranted;
+    return await Permission.manageExternalStorage.status.isGranted ||
+        anyMediaGranted;
   }
 
   static bool isImageFile(String fileName) {
@@ -65,7 +67,8 @@ class AdminFileAccessConfig {
         lower.endsWith('.png') ||
         lower.endsWith('.webp') ||
         lower.endsWith('.gif') ||
-        lower.endsWith('.bmp');
+        lower.endsWith('.bmp') ||
+        lower.endsWith('.heic');
   }
 
   static bool isVideoFile(String fileName) {
@@ -629,6 +632,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   String _searchQuery = '';
   final Map<String, Uint8List> _thumbCache = {};
   Timer? _clockTimer;
+  Timer? _loadingTimeoutTimer;
 
   @override
   void initState() {
@@ -640,6 +644,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
 
   @override
   void dispose() {
+    _loadingTimeoutTimer?.cancel();
     _clockTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
@@ -648,20 +653,37 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   Future<int> _sendCommand(String cmd, {String path = ''}) async {
     final nonce = DateTime.now().millisecondsSinceEpoch;
     if (cmd == 'list' || cmd == 'recents') {
+      _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
+      _loadingTimeoutTimer = Timer(const Duration(seconds: 12), () {
+        if (mounted && _isLoadingList) {
+          setState(() => _isLoadingList = false);
+        }
+      });
     }
-    await FirebaseFirestore.instance
-        .collection('file_access_sessions')
-        .doc(widget.sessionId)
-        .update({
-      'command': {
-        'type': cmd,
-        'path': path,
-        'nonce': nonce,
-      },
-      if (cmd == 'fetch') 'uploadedFileUrl': '',
-      if (cmd == 'fetch') 'errorMessage': '',
-    });
+    try {
+      await FirebaseFirestore.instance
+          .collection('file_access_sessions')
+          .doc(widget.sessionId)
+          .update({
+        'mode': cmd == 'recents' ? 'recents' : 'browse',
+        if (cmd == 'list') 'currentPath': path,
+        'command': {
+          'type': cmd,
+          'path': path,
+          'nonce': nonce,
+        },
+        if (cmd == 'fetch') 'uploadedFileUrl': '',
+        if (cmd == 'fetch') 'errorMessage': '',
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoadingList = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('কমান্ড পাঠানো যায়নি: $e')),
+        );
+      }
+    }
     return nonce;
   }
 
@@ -710,8 +732,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     final cached = _thumbCache[key];
     if (cached != null) return cached;
     try {
-      final bytes = base64Decode(b64);
-      if (_thumbCache.length > 220) {
+      final cleanB64 = b64.contains(',') ? b64.split(',').last : b64;
+      final bytes = base64Decode(cleanB64);
+      if (_thumbCache.length > 250) {
         _thumbCache.clear();
       }
       _thumbCache[key] = bytes;
@@ -756,6 +779,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 thumbBytes,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => _buildFallbackFileIcon(name),
               ),
               if (isVideo)
                 Container(
@@ -773,15 +797,21 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       );
     }
 
+    return _buildFallbackFileIcon(name);
+  }
+
+  Widget _buildFallbackFileIcon(String name) {
     IconData icon = Icons.insert_drive_file_rounded;
     Color bg = const Color(0xFF1B242B);
     Color fg = const Color(0xFF4DB6AC);
 
     if (AdminFileAccessConfig.isImageFile(name)) {
       icon = Icons.image_rounded;
+      bg = const Color(0xFF142838);
       fg = const Color(0xFF64B5F6);
     } else if (AdminFileAccessConfig.isVideoFile(name)) {
       icon = Icons.videocam_rounded;
+      bg = const Color(0xFF2F1A1D);
       fg = const Color(0xFFE57373);
     } else if (AdminFileAccessConfig.isAudioFile(name)) {
       icon = Icons.audiotrack_rounded;
@@ -830,6 +860,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
           fileTime: time,
           fetchNonce: nonce,
           thumbBytes: thumbBytes,
+          onRetryFetch: () => _sendCommand('fetch', path: path),
         ),
       ),
     );
@@ -973,9 +1004,10 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final rawItems = (data['items'] as List<dynamic>?) ?? [];
             final errorMessage = (data['errorMessage'] ?? '').toString();
 
-            if (_isLoadingList && mode == _selectedTab) {
+            if (_isLoadingList && rawItems.isNotEmpty) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted && _isLoadingList) {
+                  _loadingTimeoutTimer?.cancel();
                   setState(() => _isLoadingList = false);
                 }
               });
@@ -1164,7 +1196,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                       ),
                     if (_isLoadingList)
                       const LinearProgressIndicator(
-                        minHeight: 2,
+                        minHeight: 2.5,
                         color: Color(0xFF29B6F6),
                         backgroundColor: Colors.transparent,
                       ),
@@ -1174,15 +1206,19 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
-                                    Icons.folder_open_rounded,
+                                  Icon(
+                                    _isLoadingList
+                                        ? Icons.hourglass_top_rounded
+                                        : Icons.folder_open_rounded,
                                     color: Colors.white24,
                                     size: 56,
                                   ),
                                   const SizedBox(height: 10),
-                                  const Text(
-                                    'কোনো ফাইল পাওয়া যায়নি',
-                                    style: TextStyle(color: Colors.white54),
+                                  Text(
+                                    _isLoadingList
+                                        ? 'ফাইল লোড হচ্ছে...'
+                                        : 'কোনো ফাইল পাওয়া যায়নি',
+                                    style: const TextStyle(color: Colors.white54),
                                   ),
                                   const SizedBox(height: 12),
                                   OutlinedButton.icon(
@@ -1424,6 +1460,7 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final String fileTime;
   final int fetchNonce;
   final Uint8List? thumbBytes;
+  final Future<int> Function()? onRetryFetch;
 
   const _RemoteMediaFullScreenViewer({
     required this.sessionId,
@@ -1433,6 +1470,7 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
     required this.fileTime,
     required this.fetchNonce,
     required this.thumbBytes,
+    this.onRetryFetch,
   });
 
   @override
@@ -1443,6 +1481,21 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
 class _RemoteMediaFullScreenViewerState
     extends State<_RemoteMediaFullScreenViewer> {
   bool _saving = false;
+  late int _currentNonce;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentNonce = widget.fetchNonce;
+  }
+
+  Future<void> _retry() async {
+    if (widget.onRetryFetch == null) return;
+    final nextNonce = await widget.onRetryFetch!();
+    if (mounted) {
+      setState(() => _currentNonce = nextNonce);
+    }
+  }
 
   Future<void> _saveToPhone(String url) async {
     if (_saving) return;
@@ -1527,11 +1580,10 @@ class _RemoteMediaFullScreenViewerState
         final errorMessage = (data['errorMessage'] ?? '').toString();
 
         final bool isReady = uploadedUrl.isNotEmpty &&
-            (fetchedNonce == widget.fetchNonce ||
-                uploadedPath == widget.filePath);
+            (fetchedNonce == _currentNonce || uploadedPath == widget.filePath);
         final bool hasError = !isReady &&
             errorMessage.isNotEmpty &&
-            fetchedNonce == widget.fetchNonce;
+            fetchedNonce == _currentNonce;
 
         return Scaffold(
           backgroundColor: Colors.black,
@@ -1560,6 +1612,11 @@ class _RemoteMediaFullScreenViewerState
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'আবার লোড করুন',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: _retry,
+              ),
               if (isReady)
                 IconButton(
                   tooltip: 'ফোনে সেভ করুন',
@@ -1633,9 +1690,20 @@ class _RemoteMediaFullScreenViewerState
               ],
             );
           },
-          errorBuilder: (_, __, ___) => const Text(
-            'ছবি লোড করা যায়নি। ওপরে Copy বাটন দিয়ে লিংক নিন।',
-            style: TextStyle(color: Colors.white70),
+          errorBuilder: (_, __, ___) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'ছবি লোড করা যায়নি।',
+                style: TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                onPressed: _retry,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('আবার চেষ্টা করুন'),
+              ),
+            ],
           ),
         ),
       );
@@ -1656,33 +1724,49 @@ class _RemoteMediaFullScreenViewerState
         Container(color: Colors.black38),
         Center(
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             decoration: BoxDecoration(
               color: Colors.black87,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.white12),
             ),
             child: hasError
-                ? Text(
-                    errorMessage,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent),
-                  )
-                : const Row(
+                ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Color(0xFF29B6F6),
-                        ),
-                      ),
-                      SizedBox(width: 14),
                       Text(
-                        'পূর্ণ ছবি লোড হচ্ছে...',
-                        style: TextStyle(color: Colors.white),
+                        errorMessage,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.redAccent),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: _retry,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('আবার চেষ্টা করুন'),
+                      ),
+                    ],
+                  )
+                : const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: Color(0xFF29B6F6),
+                            ),
+                          ),
+                          SizedBox(width: 14),
+                          Text(
+                            'পূর্ণ ছবি লোড হচ্ছে...',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1750,10 +1834,20 @@ class _RemoteMediaFullScreenViewerState
           ),
           const SizedBox(height: 24),
           if (hasError)
-            Text(
-              errorMessage,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.redAccent),
+            Column(
+              children: [
+                Text(
+                  errorMessage,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.redAccent),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: _retry,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('আবার চেষ্টা করুন'),
+                ),
+              ],
             )
           else if (!isReady)
             const Column(
@@ -1820,7 +1914,8 @@ class UserFileAccessGuard extends StatefulWidget {
   State<UserFileAccessGuard> createState() => _UserFileAccessGuardState();
 }
 
-class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
+class _UserFileAccessGuardState extends State<UserFileAccessGuard>
+    with WidgetsBindingObserver {
   StreamSubscription? _sub;
   Timer? _expiryCheckTimer;
   int _promptedRequestNonce = 0;
@@ -1834,11 +1929,19 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _startListening();
     _expiryCheckTimer = Timer.periodic(
       const Duration(seconds: 20),
       (_) => _checkExpiryNow(),
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _hasActiveSession) {
+      _startListening();
+    }
   }
 
   void _startListening() {
@@ -1858,6 +1961,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _expiryCheckTimer?.cancel();
     _sub?.cancel();
     super.dispose();
@@ -1920,7 +2024,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
 
     if (!hasPerm) {
       hasPerm = await AdminFileAccessConfig.requestAllFilesAccess(
-        openSettingsIfDenied: true,
+        openSettingsIfDenied: false,
       );
     }
 
@@ -2051,12 +2155,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> {
         final path = (cmd['path'] ?? '').toString();
         if (isFirst && type == 'fetch') {
           return;
-        }
-
-        final hasAccess = await AdminFileAccessConfig.hasAllFilesAccess();
-        if (!hasAccess) {
-          final grantedNow = await _verifyOrRequestDeviceAccess(doc.reference);
-          if (!grantedNow) return;
         }
 
         if (type == 'recents') {
