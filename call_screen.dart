@@ -891,6 +891,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   static const String _agoraAppId = 'fd64401e3f0a4f1da4ced0f27476787a';
   static const String _agoraAppCertificate = '190324e146bc4b61843826ea9817f687';
 
+  static Future<void>? _pendingRelease;
+
   late final User _currentUser;
   late final _sessionRef =
       FirebaseFirestore.instance.collection('call_sessions').doc(widget.callID);
@@ -1022,7 +1024,14 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _initAgora() async {
+    String step = 'init';
     try {
+      if (_pendingRelease != null) {
+        try {
+          await _pendingRelease;
+        } catch (_) {}
+      }
+
       final engine = createAgoraRtcEngine();
       await engine.initialize(const RtcEngineContext(
         appId: _agoraAppId,
@@ -1038,8 +1047,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
       engine.registerEventHandler(
         RtcEngineEventHandler(
-          onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
+          onJoinChannelSuccess: (RtcConnection connection, int elapsed) async {
             if (_cleanedUp || _isHangingUp) return;
+            try {
+              await _engine?.setEnableSpeakerphone(_isSpeakerOn);
+            } catch (_) {}
             if (mounted && _agoraError != null) {
               setState(() => _agoraError = null);
             }
@@ -1113,29 +1125,37 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ),
       );
 
+      step = 'audio';
       await engine.enableAudio();
-      await engine.enableLocalAudio(true);
-      await engine.enableVideo();
-      await engine.setVideoEncoderConfiguration(
-        const VideoEncoderConfiguration(
-          dimensions: VideoDimensions(width: 640, height: 480),
-          frameRate: 24,
-          bitrate: 0,
-        ),
-      );
+      try {
+        await engine.setDefaultAudioRouteToSpeakerphone(_isSpeakerOn);
+      } catch (_) {}
 
-      if (_isCameraOn) {
-        await engine.enableLocalVideo(true);
-        await engine.startPreview();
-      } else {
-        await engine.enableLocalVideo(false);
-      }
+      step = 'video';
+      await engine.enableVideo();
+      try {
+        await engine.setVideoEncoderConfiguration(
+          const VideoEncoderConfiguration(
+            dimensions: VideoDimensions(width: 640, height: 480),
+            frameRate: 24,
+            bitrate: 0,
+          ),
+        );
+      } catch (_) {}
+
+      try {
+        if (_isCameraOn) {
+          await engine.enableLocalVideo(true);
+          await engine.startPreview();
+        } else {
+          await engine.enableLocalVideo(false);
+        }
+      } catch (_) {}
 
       _engineReady = true;
       if (mounted) setState(() {});
 
-      await engine.setEnableSpeakerphone(_isSpeakerOn);
-
+      step = 'join';
       final token = _AgoraTokenBuilder.buildRtcToken(
         appId: _agoraAppId,
         appCertificate: _agoraAppCertificate,
@@ -1162,7 +1182,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       _syncLocalMediaFlags();
     } catch (e) {
       if (mounted) {
-        setState(() => _agoraError = 'Init Error: $e');
+        setState(() => _agoraError = 'Init[$step] Error: $e');
       }
     }
   }
@@ -1219,23 +1239,31 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _engineReady = false;
     if (engine == null) return;
 
-    if (_isScreenSharing) {
+    final completer = Completer<void>();
+    _pendingRelease = completer.future;
+
+    try {
+      if (_isScreenSharing) {
+        try {
+          await engine.stopScreenCapture();
+        } catch (_) {}
+      }
       try {
-        await engine.stopScreenCapture();
+        await engine.stopPreview();
       } catch (_) {}
+      try {
+        await engine.leaveChannel();
+      } catch (_) {}
+      try {
+        await engine.release();
+      } catch (_) {}
+      try {
+        await _nativeChannel.invokeMethod('setCallAudioMode', {'active': false});
+      } catch (_) {}
+    } finally {
+      if (!completer.isCompleted) completer.complete();
+      if (_pendingRelease == completer.future) _pendingRelease = null;
     }
-    try {
-      await engine.stopPreview();
-    } catch (_) {}
-    try {
-      await engine.leaveChannel();
-    } catch (_) {}
-    try {
-      await engine.release();
-    } catch (_) {}
-    try {
-      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': false});
-    } catch (_) {}
   }
 
   @override
