@@ -924,6 +924,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _isRemoteCameraOn = false;
   bool _isRemoteScreenSharing = false;
   bool _swapViews = false;
+  String? _agoraError;
 
   String? get _effectiveCallDocId =>
       widget.callDocId ?? widget.receiverIdForCleanup;
@@ -1016,6 +1017,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
     _setNativeCallState(true);
     _stopNativeRingtone();
+    _listenForRemoteHangUp();
     _initAgora();
   }
 
@@ -1036,6 +1038,40 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
       engine.registerEventHandler(
         RtcEngineEventHandler(
+          onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
+            if (_cleanedUp || _isHangingUp) return;
+            if (mounted && _agoraError != null) {
+              setState(() => _agoraError = null);
+            }
+          },
+          onError: (ErrorCodeType err, String msg) {
+            if (_cleanedUp || _isHangingUp) return;
+            if (mounted) {
+              setState(() => _agoraError = 'Agora Error: ${err.name} ($msg)');
+            }
+          },
+          onRequestToken: (RtcConnection connection) {
+            if (_cleanedUp || _isHangingUp) return;
+            if (mounted) {
+              setState(() => _agoraError = 'Token Rejected / Expired');
+            }
+          },
+          onConnectionStateChanged: (
+            RtcConnection connection,
+            ConnectionStateType state,
+            ConnectionChangedReasonType reason,
+          ) {
+            if (_cleanedUp || _isHangingUp) return;
+            if (state == ConnectionStateType.connectionStateFailed) {
+              if (mounted) {
+                setState(() => _agoraError = 'Conn Failed: ${reason.name}');
+              }
+            } else if (state == ConnectionStateType.connectionStateConnected) {
+              if (mounted && _agoraError != null) {
+                setState(() => _agoraError = null);
+              }
+            }
+          },
           onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
             if (_cleanedUp || _isHangingUp) return;
             _remoteUid = remoteUid;
@@ -1078,6 +1114,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       );
 
       await engine.enableAudio();
+      await engine.enableLocalAudio(true);
       await engine.enableVideo();
       await engine.setVideoEncoderConfiguration(
         const VideoEncoderConfiguration(
@@ -1093,6 +1130,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       } else {
         await engine.enableLocalVideo(false);
       }
+
+      _engineReady = true;
+      if (mounted) setState(() {});
 
       await engine.setEnableSpeakerphone(_isSpeakerOn);
 
@@ -1119,12 +1159,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ),
       );
 
-      _engineReady = true;
       _syncLocalMediaFlags();
-      _listenForRemoteHangUp();
-      if (mounted) setState(() {});
-    } catch (_) {
-      _listenForRemoteHangUp();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _agoraError = 'Init Error: $e');
+      }
     }
   }
 
@@ -1394,7 +1433,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         otherName: widget.otherUserName ?? 'Call',
         isScreenSharing: true,
       );
-    } catch (_) {
+    } catch (e) {
+      if (mounted) {
+        setState(() => _agoraError = 'ScreenShare Err: $e');
+      }
       try {
         await _engine?.stopScreenCapture();
         await _nativeChannel.invokeMethod('stopScreenShareService');
@@ -1821,6 +1863,20 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
+                    if (_agoraError != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _agoraError!,
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 11,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
