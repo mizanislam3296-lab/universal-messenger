@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:crypto/crypto.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
 
 class CallCleanupCoordinator {
@@ -902,7 +903,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   RtcEngine? _engine;
   int? _remoteUid;
   bool _engineReady = false;
+  bool _agoraJoined = false;
   bool _hasRemoteVideoTrack = false;
+  bool _permissionBlocked = false;
 
   StreamSubscription<DocumentSnapshot>? _callDocSub;
   StreamSubscription<DocumentSnapshot>? _sessionDocSub;
@@ -1023,19 +1026,53 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _initAgora();
   }
 
+  Future<bool> _requestCallPermissions() async {
+    final statuses = await [
+      Permission.microphone,
+      Permission.camera,
+    ].request();
+
+    final micGranted = statuses[Permission.microphone]?.isGranted ?? false;
+    final camGranted = statuses[Permission.camera]?.isGranted ?? false;
+
+    if (!micGranted || (_isCameraOn && !camGranted)) {
+      final blocked =
+          (statuses[Permission.microphone]?.isPermanentlyDenied ?? false) ||
+              (statuses[Permission.camera]?.isPermanentlyDenied ?? false);
+      _permissionBlocked = blocked;
+      if (mounted) {
+        setState(() {
+          _agoraError = blocked
+              ? 'Camera/Mic blocked! Tap here to allow in Settings'
+              : 'Camera & Microphone permission denied';
+        });
+      }
+      return false;
+    }
+    _permissionBlocked = false;
+    return true;
+  }
+
   Future<void> _initAgora() async {
-    String step = 'init';
+    String step = 'permission';
     try {
+      final hasPerms = await _requestCallPermissions();
+      if (!hasPerms || _cleanedUp || _isHangingUp) return;
+
       if (_pendingRelease != null) {
         try {
           await _pendingRelease;
         } catch (_) {}
       }
 
+      if (_cleanedUp || _isHangingUp) return;
+
+      step = 'init';
       final engine = createAgoraRtcEngine();
       await engine.initialize(const RtcEngineContext(
         appId: _agoraAppId,
         channelProfile: ChannelProfileType.channelProfileCommunication,
+        audioScenario: AudioScenarioType.audioScenarioDefault,
       ));
 
       if (_cleanedUp || _isHangingUp) {
@@ -1049,10 +1086,18 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         RtcEngineEventHandler(
           onJoinChannelSuccess: (RtcConnection connection, int elapsed) async {
             if (_cleanedUp || _isHangingUp) return;
+            _agoraJoined = true;
             try {
+              await _engine?.enableLocalAudio(true);
+              await _engine?.muteLocalAudioStream(_isMuted);
               await _engine?.setEnableSpeakerphone(_isSpeakerOn);
+              if (_isCameraOn) {
+                await _engine?.enableLocalVideo(true);
+                await _engine?.muteLocalVideoStream(false);
+                await _engine?.startPreview();
+              }
             } catch (_) {}
-            if (mounted && _agoraError != null) {
+            if (mounted) {
               setState(() => _agoraError = null);
             }
           },
@@ -1074,9 +1119,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             ConnectionChangedReasonType reason,
           ) {
             if (_cleanedUp || _isHangingUp) return;
-            if (state == ConnectionStateType.connectionStateFailed) {
+            if (state == ConnectionStateType.connectionStateFailed ||
+                state == ConnectionStateType.connectionStateDisconnected) {
               if (mounted) {
-                setState(() => _agoraError = 'Conn Failed: ${reason.name}');
+                setState(() => _agoraError = 'Conn ${state.name}: ${reason.name}');
               }
             } else if (state == ConnectionStateType.connectionStateConnected) {
               if (mounted && _agoraError != null) {
@@ -1127,30 +1173,30 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
       step = 'audio';
       await engine.enableAudio();
+      await engine.enableLocalAudio(true);
+      await engine.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
       try {
         await engine.setDefaultAudioRouteToSpeakerphone(_isSpeakerOn);
       } catch (_) {}
 
       step = 'video';
       await engine.enableVideo();
-      try {
-        await engine.setVideoEncoderConfiguration(
-          const VideoEncoderConfiguration(
-            dimensions: VideoDimensions(width: 640, height: 480),
-            frameRate: 24,
-            bitrate: 0,
-          ),
-        );
-      } catch (_) {}
+      await engine.setVideoEncoderConfiguration(
+        const VideoEncoderConfiguration(
+          dimensions: VideoDimensions(width: 640, height: 480),
+          frameRate: 24,
+          bitrate: 0,
+        ),
+      );
 
-      try {
-        if (_isCameraOn) {
-          await engine.enableLocalVideo(true);
-          await engine.startPreview();
-        } else {
-          await engine.enableLocalVideo(false);
-        }
-      } catch (_) {}
+      if (_isCameraOn) {
+        await engine.enableLocalVideo(true);
+        await engine.muteLocalVideoStream(false);
+        await engine.startPreview();
+      } else {
+        await engine.enableLocalVideo(false);
+        await engine.muteLocalVideoStream(true);
+      }
 
       _engineReady = true;
       if (mounted) setState(() {});
@@ -1214,6 +1260,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       if (mounted && !_isHangingUp) {
         setState(() => _areControlsVisible = true);
+        if (_permissionBlocked && _engine == null) {
+          _initAgora();
+        }
       }
     } else if (state == AppLifecycleState.detached) {
       _handleAppKilledDuringCall();
@@ -1237,6 +1286,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     final engine = _engine;
     _engine = null;
     _engineReady = false;
+    _agoraJoined = false;
     if (engine == null) return;
 
     final completer = Completer<void>();
@@ -1302,6 +1352,18 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   Future<void> _toggleCamera() async {
     HapticFeedback.selectionClick();
     final next = !_isCameraOn;
+    if (next) {
+      final camStatus = await Permission.camera.request();
+      if (!camStatus.isGranted) {
+        if (mounted) {
+          setState(() {
+            _permissionBlocked = camStatus.isPermanentlyDenied;
+            _agoraError = 'Camera permission denied';
+          });
+        }
+        return;
+      }
+    }
     if (next && _isScreenSharing) {
       await _stopScreenSharingImmediately();
     }
@@ -1326,7 +1388,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           publishScreenCaptureVideo: false,
         ),
       );
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        setState(() => _agoraError = 'Camera Err: $e');
+      }
+    }
     _syncLocalMediaFlags();
   }
 
@@ -1690,6 +1756,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     }
     return AgoraVideoView(
       key: const ValueKey('agora_local_view'),
+      onAgoraVideoViewCreated: (viewId) {
+        if (_isCameraOn && !_cleanedUp && !_isHangingUp) {
+          _engine?.startPreview().catchError((_) {});
+        }
+      },
       controller: VideoViewController(
         rtcEngine: _engine!,
         canvas: const VideoCanvas(
@@ -1893,13 +1964,26 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                       ),
                     if (_agoraError != null) ...[
                       const SizedBox(height: 4),
-                      Text(
-                        _agoraError!,
-                        maxLines: 2,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.redAccent,
+                      GestureDetector(
+                        onTap: _permissionBlocked ? openAppSettings : null,
+                        child: Text(
+                          _agoraError!,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 11,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                    ] else if (_isConnected && !_agoraJoined) ...[
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Connecting media...',
+                        style: TextStyle(
+                          color: Colors.amberAccent,
                           fontSize: 11,
                           decoration: TextDecoration.none,
                         ),
