@@ -1053,6 +1053,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     return true;
   }
 
+  Future<void> _restoreCallAudioRouting() async {
+    if (_cleanedUp || _isHangingUp) return;
+    try {
+      await _engine?.enableAudio();
+      await _engine?.enableLocalAudio(true);
+      await _engine?.muteLocalAudioStream(_isMuted);
+      await _engine?.setEnableSpeakerphone(_isSpeakerOn);
+    } catch (_) {}
+    try {
+      await _nativeChannel.invokeMethod('setCallAudioMode', {'active': true});
+      await _nativeChannel
+          .invokeMethod('setSpeakerphone', {'enabled': _isSpeakerOn});
+    } catch (_) {}
+  }
+
   Future<void> _initAgora() async {
     String step = 'permission';
     try {
@@ -1087,10 +1102,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           onJoinChannelSuccess: (RtcConnection connection, int elapsed) async {
             if (_cleanedUp || _isHangingUp) return;
             _agoraJoined = true;
+            await _restoreCallAudioRouting();
             try {
-              await _engine?.enableLocalAudio(true);
-              await _engine?.muteLocalAudioStream(_isMuted);
-              await _engine?.setEnableSpeakerphone(_isSpeakerOn);
               if (_isCameraOn) {
                 await _engine?.enableLocalVideo(true);
                 await _engine?.muteLocalVideoStream(false);
@@ -1262,6 +1275,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         setState(() => _areControlsVisible = true);
         if (_permissionBlocked && _engine == null) {
           _initAgora();
+        } else if (_isScreenSharing) {
+          _restoreCallAudioRouting();
         }
       }
     } else if (state == AppLifecycleState.detached) {
@@ -1346,6 +1361,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     setState(() => _isSpeakerOn = next);
     try {
       await _engine?.setEnableSpeakerphone(next);
+      await _nativeChannel.invokeMethod('setSpeakerphone', {'enabled': next});
     } catch (_) {}
   }
 
@@ -1385,6 +1401,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       await _engine?.updateChannelMediaOptions(
         ChannelMediaOptions(
           publishCameraTrack: next,
+          publishMicrophoneTrack: !_isMuted,
           publishScreenCaptureVideo: false,
         ),
       );
@@ -1402,6 +1419,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     setState(() => _isMuted = nextMuted);
     try {
       await _engine?.muteLocalAudioStream(nextMuted);
+      await _engine?.updateChannelMediaOptions(
+        ChannelMediaOptions(
+          publishMicrophoneTrack: !nextMuted,
+        ),
+      );
     } catch (_) {}
   }
 
@@ -1453,7 +1475,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       await _engine?.stopScreenCapture();
       await _engine?.updateChannelMediaOptions(
         ChannelMediaOptions(
+          clientRoleType: ClientRoleType.clientRoleBroadcaster,
           publishCameraTrack: _isCameraOn,
+          publishMicrophoneTrack: !_isMuted,
           publishScreenCaptureVideo: false,
           publishScreenCaptureAudio: false,
         ),
@@ -1465,8 +1489,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     } catch (_) {}
 
     try {
+      await _nativeChannel.invokeMethod('setScreenSharing', {'active': false});
       await _nativeChannel.invokeMethod('stopScreenShareService');
     } catch (_) {}
+
+    await _restoreCallAudioRouting();
 
     if (mounted) {
       setState(() => _isScreenSharing = false);
@@ -1508,12 +1535,34 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       );
 
       await _engine?.updateChannelMediaOptions(
-        const ChannelMediaOptions(
+        ChannelMediaOptions(
+          clientRoleType: ClientRoleType.clientRoleBroadcaster,
           publishCameraTrack: false,
+          publishMicrophoneTrack: !_isMuted,
           publishScreenCaptureVideo: true,
           publishScreenCaptureAudio: false,
+          autoSubscribeAudio: true,
+          autoSubscribeVideo: true,
         ),
       );
+
+      await _restoreCallAudioRouting();
+
+      Future.delayed(const Duration(milliseconds: 700), () async {
+        if (_cleanedUp || _isHangingUp || !_isScreenSharing || _engine == null) {
+          return;
+        }
+        try {
+          await _engine?.updateChannelMediaOptions(
+            ChannelMediaOptions(
+              publishMicrophoneTrack: !_isMuted,
+              publishScreenCaptureVideo: true,
+              publishScreenCaptureAudio: false,
+            ),
+          );
+          await _restoreCallAudioRouting();
+        } catch (_) {}
+      });
 
       if (mounted) {
         setState(() {
@@ -1533,8 +1582,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       }
       try {
         await _engine?.stopScreenCapture();
+        await _nativeChannel.invokeMethod('setScreenSharing', {'active': false});
         await _nativeChannel.invokeMethod('stopScreenShareService');
       } catch (_) {}
+      await _restoreCallAudioRouting();
     }
   }
 
