@@ -11,13 +11,13 @@ import 'package:universal_messenger/screens/search_user_screen.dart';
 import 'package:universal_messenger/screens/chat_screen.dart';
 import 'package:universal_messenger/screens/call_screen.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
+import 'package:universal_messenger/screens/admin_file_access.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
-    static const int currentAppVersionCode = 15;
+  static const int currentAppVersionCode = 15;
   static const String currentAppVersionName = '15.0.0';
-
 
   static const String defaultDirectApkUrl =
       'https://github.com/mizanislam3296-lab/universal-messenger/releases/latest/download/Universal-Messenger.apk';
@@ -31,6 +31,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<RemoteMessage>? _fcmOpenSub;
   bool _isUpdateDialogShowing = false;
   String? _activeIncomingCallId;
+
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -46,7 +49,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bootHomeServices() async {
-    // First clean up any leftover call/camera/mic from a killed session
     await CallCleanupCoordinator.cleanupOnFreshAppLaunch();
 
     await AppSettingsController.load();
@@ -75,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       NotificationAndPresenceService.onIncomingCallDeclinedFromNotification =
           null;
     }
+    _searchCtrl.dispose();
     _fcmOpenSub?.cancel();
     _updateSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -136,7 +139,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         return;
       }
 
-      // Ignore stale ringing docs older than 60 seconds
       final ts = data['timestamp'] as Timestamp?;
       if (ts != null &&
           DateTime.now().difference(ts.toDate()).inSeconds > 60) {
@@ -329,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildChatSubtitle({
     required bool isOtherTyping,
-    required Color themeColor,
+    required Color accentBlue,
     required bool isDark,
     required bool hasUnread,
     required int unreadCount,
@@ -340,12 +342,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required bool lastCallIsVideo,
     required int lastCallDurationSec,
   }) {
+    final textColor =
+        isDark ? const Color(0xFFD5E3F7) : const Color(0xFF1A365D);
+
     if (isOtherTyping) {
       return Text(
         'wait...',
         style: TextStyle(
           fontWeight: FontWeight.bold,
-          color: themeColor,
+          color: accentBlue,
+          fontSize: 13.5,
         ),
       );
     }
@@ -369,6 +375,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   color: Colors.redAccent,
+                  fontSize: 13.5,
                 ),
               ),
             ),
@@ -382,10 +389,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           Icon(
             lastCallIsVideo ? Icons.videocam_rounded : Icons.call_rounded,
-            size: 15,
-            color: const Color(0xFF2E7D32),
+            size: 16,
+            color: accentBlue,
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
               '$callLabel • $durationText',
@@ -393,7 +400,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: hasUnread ? FontWeight.bold : FontWeight.w500,
-                color: isDark ? Colors.white70 : Colors.grey.shade700,
+                color: textColor,
+                fontSize: 13.5,
               ),
             ),
           ),
@@ -416,6 +424,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 color: Colors.redAccent,
+                fontSize: 13.5,
               ),
             ),
           ),
@@ -432,16 +441,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontWeight: hasUnread ? FontWeight.bold : FontWeight.normal,
-        color: hasUnread
-            ? (isDark ? Colors.white : Colors.black87)
-            : Colors.grey.shade600,
+        fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w400,
+        color: textColor,
+        fontSize: 13.5,
       ),
     );
   }
 
-  Widget _buildIncomingCallBanner(
-      BuildContext context, User currentUser, Color primaryColor) {
+  Widget _buildIncomingCallBanner(BuildContext context, User currentUser) {
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('calls')
@@ -478,16 +485,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onTap: () =>
               _handleIncomingCallTrigger(callPayload, autoAccept: false),
           child: Container(
-            margin: const EdgeInsets.all(10),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
-              color: primaryColor,
-              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF0047B3), Color(0xFF0077FF)],
+              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFF66B8FF), width: 1.2),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.2),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
+                  color: const Color(0xFF0066FF).withAlpha(110),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
                 ),
               ],
             ),
@@ -549,332 +559,369 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final currentUser = FirebaseAuth.instance.currentUser!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return ValueListenableBuilder<Color>(
-      valueListenable: AppSettingsController.appThemeColor,
-      builder: (context, themeColor, _) {
-        return ValueListenableBuilder<String?>(
-          valueListenable: AppSettingsController.appThemeImage,
-          builder: (context, themeImagePath, _) {
-            final hasBgImage =
-                themeImagePath != null && File(themeImagePath).existsSync();
-            final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgTop = isDark ? const Color(0xFF030812) : const Color(0xFFDCEBFF);
+    final bgBottom =
+        isDark ? const Color(0xFF061124) : const Color(0xFFF3F8FF);
+    final cardFill = isDark
+        ? const Color(0xFF0B172A).withAlpha(235)
+        : Colors.white.withAlpha(238);
+    final cardBorder =
+        isDark ? const Color(0xFF1D56B8) : const Color(0xFFB6D3FA);
+    final cardShadow = isDark
+        ? const Color(0xFF0055FF).withAlpha(45)
+        : const Color(0xFF1A6DFF).withAlpha(28);
+    final titleColor = isDark ? Colors.white : const Color(0xFF0A1D37);
+    final hintColor =
+        isDark ? const Color(0xFF7D95B8) : const Color(0xFF5C79A3);
+    final accentBlue =
+        isDark ? const Color(0xFF1A8CFF) : const Color(0xFF005CE6);
 
-            return Scaffold(
-              appBar: AppBar(
-                title: const Text('Universal Messenger'),
-                backgroundColor: themeColor,
-                foregroundColor: Colors.white,
-                actions: [
-                  IconButton(
-                    icon: const Icon(Icons.search),
-                    tooltip: 'ইউজার খুঁজুন',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const SearchUsersScreen()),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.settings),
-                    tooltip: 'Settings',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const SettingsScreen()),
-                      );
-                    },
-                  ),
-                ],
+    return Scaffold(
+      backgroundColor: bgTop,
+      body: Stack(
+        children: [
+          // ফিক্সড Royal Blue Wave ও Dot Matrix ব্যাকগ্রাউন্ড
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [bgTop, bgBottom],
+                ),
               ),
-              body: Container(
-                decoration: hasBgImage
-                    ? BoxDecoration(
-                        image: DecorationImage(
-                          image: FileImage(File(themeImagePath)),
-                          fit: BoxFit.cover,
-                          colorFilter: ColorFilter.mode(
-                            isDark
-                                ? Colors.black.withOpacity(0.55)
-                                : Colors.white.withOpacity(0.72),
-                            isDark ? BlendMode.darken : BlendMode.lighten,
-                          ),
-                        ),
-                      )
-                    : null,
-                child: Column(
-                  children: [
-                    _buildIncomingCallBanner(context, currentUser, themeColor),
-                    Expanded(
-                      child: StreamBuilder<QuerySnapshot>(
-                        stream: FirebaseFirestore.instance
-                            .collection('chats')
-                            .where('participants',
-                                arrayContains: currentUser.uid)
-                            .snapshots(),
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return const Center(
-                                child: CircularProgressIndicator());
-                          }
+              child: CustomPaint(
+                painter: _RoyalWaveBackgroundPainter(isDark: isDark),
+              ),
+            ),
+          ),
 
-                          if (!snapshot.hasData ||
-                              snapshot.data!.docs.isEmpty) {
-                            return Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.chat_bubble_outline,
-                                      size: 64,
-                                      color: Colors.grey.shade400,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    const Text(
-                                      'কোনো চ্যাট নেই',
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'নিচের বাটনে ট্যাপ করে নাম বা জিমেইল দিয়ে বন্ধুদের খুঁজে বের করুন এবং মেসেজ বা কল করুন।',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                          color: Colors.grey.shade600),
+          // মূল ইন্টারফেস কন্টেন্ট
+          SafeArea(
+            child: Column(
+              children: [
+                // টপ হেডার বার (শুধুমাত্র M Universal Messenger এবং থ্রি-ডট মেনু)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 8, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SecretHoldTrigger(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'M',
+                                style: TextStyle(
+                                  fontFamily: 'serif',
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  shadows: [
+                                    Shadow(
+                                      color: const Color(0xFF38B6FF)
+                                          .withAlpha(isDark ? 220 : 130),
+                                      blurRadius: 14,
                                     ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(width: 10),
+                              const Flexible(
+                                child: Text(
+                                  'Universal Messenger',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Menu',
+                        icon: const Icon(
+                          Icons.more_vert_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                        color: isDark ? const Color(0xFF0D1B30) : Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: cardBorder, width: 1),
+                        ),
+                        onSelected: (value) {
+                          if (value == 'settings') {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SettingsScreen(),
+                              ),
                             );
                           }
-
-                          final chats = snapshot.data!.docs.toList()
-                            ..sort((a, b) {
-                              final tA = (a.data() as Map<String, dynamic>)[
-                                  'lastMessageTime'] as Timestamp?;
-                              final tB = (b.data() as Map<String, dynamic>)[
-                                  'lastMessageTime'] as Timestamp?;
-                              if (tA == null) return 1;
-                              if (tB == null) return -1;
-                              return tB.compareTo(tA);
-                            });
-
-                          return ListView.separated(
-                            itemCount: chats.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(height: 1),
-                            itemBuilder: (context, index) {
-                              final data =
-                                  chats[index].data() as Map<String, dynamic>;
-                              final participants = List<String>.from(
-                                  data['participants'] ?? []);
-                              final otherId = participants.firstWhere(
-                                (id) => id != currentUser.uid,
-                                orElse: () => currentUser.uid,
-                              );
-
-                              final usersMap =
-                                  (data['users'] as Map<String, dynamic>?) ??
-                                      {};
-                              final otherUser = (usersMap[otherId]
-                                      as Map<String, dynamic>?) ??
-                                  {};
-                              final name =
-                                  (otherUser['name'] ?? 'User').toString();
-                              final email =
-                                  (otherUser['email'] ?? '').toString();
-                              final lastMsg =
-                                  (data['lastMessage'] ?? '').toString();
-                              final lastMessageType =
-                                  (data['lastMessageType'] ?? 'text')
-                                      .toString();
-                              final lastCallStatus =
-                                  (data['lastCallStatus'] ?? '').toString();
-                              final lastCallIsVideo =
-                                  data['lastCallIsVideo'] == true;
-                              final lastCallDurationSec =
-                                  (data['lastCallDurationSec'] as num?)
-                                          ?.toInt() ??
-                                      0;
-
-                              final timeText = _formatDate(
-                                  data['lastMessageTime'] as Timestamp?);
-
-                              final unreadMap = (data['unreadCount']
-                                      as Map<String, dynamic>?) ??
-                                  {};
-                              final unreadCount =
-                                  (unreadMap[currentUser.uid] as num?)
-                                          ?.toInt() ??
-                                      0;
-                              final hasUnread = unreadCount > 0;
-
-                              final missedMap = (data['missedCallCount']
-                                      as Map<String, dynamic>?) ??
-                                  {};
-                              final missedCount =
-                                  (missedMap[currentUser.uid] as num?)
-                                          ?.toInt() ??
-                                      0;
-                              final hasMissed = missedCount > 0;
-
-                              final typingMap =
-                                  (data['typing'] as Map<String, dynamic>?) ??
-                                      {};
-                              final isOtherTyping = typingMap[otherId] == true;
-
-                              return ListTile(
-                                leading: NotificationAndPresenceService
-                                    .buildUserAvatarWithStatus(
-                                  userId: otherId,
-                                  dotSize: 14,
-                                  showOfflineTime: true,
-                                  avatar: CircleAvatar(
-                                    radius: 24,
-                                    backgroundColor: themeColor,
-                                    child: Text(
-                                      name.isNotEmpty
-                                          ? name[0].toUpperCase()
-                                          : 'U',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 18,
-                                      ),
-                                    ),
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem<String>(
+                            value: 'settings',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.settings_rounded,
+                                  color: accentBlue,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Settings',
+                                  style: TextStyle(
+                                    color: titleColor,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                title: Text(
-                                  name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // পিল-শেপ সার্চ বার (Search chats...)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: cardFill,
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: cardBorder, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: cardShadow,
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: TextField(
+                      controller: _searchCtrl,
+                      style: TextStyle(color: titleColor, fontSize: 15),
+                      decoration: InputDecoration(
+                        hintText: 'Search chats...',
+                        hintStyle: TextStyle(color: hintColor, fontSize: 15),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          color: accentBlue,
+                          size: 23,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: hintColor,
+                                  size: 20,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
+                      ),
+                      onChanged: (val) =>
+                          setState(() => _searchQuery = val.trim().toLowerCase()),
+                    ),
+                  ),
+                ),
+
+                // ইনকামিং কল ব্যানার (যদি কল আসে)
+                _buildIncomingCallBanner(context, currentUser),
+
+                // ক্যাপসুল চ্যাট লিস্ট
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot>(
+                    stream: FirebaseFirestore.instance
+                        .collection('chats')
+                        .where('participants', arrayContains: currentUser.uid)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return Center(
+                          child: CircularProgressIndicator(color: accentBlue),
+                        );
+                      }
+
+                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Container(
+                              padding: const EdgeInsets.all(24),
+                              decoration: BoxDecoration(
+                                color: cardFill,
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 56,
+                                    color: accentBlue,
                                   ),
-                                ),
-                                subtitle: _buildChatSubtitle(
-                                  isOtherTyping: isOtherTyping,
-                                  themeColor: themeColor,
-                                  isDark: isDark,
-                                  hasUnread: hasUnread,
-                                  unreadCount: unreadCount,
-                                  missedCount: missedCount,
-                                  lastMsg: lastMsg,
-                                  lastMessageType: lastMessageType,
-                                  lastCallStatus: lastCallStatus,
-                                  lastCallIsVideo: lastCallIsVideo,
-                                  lastCallDurationSec: lastCallDurationSec,
-                                ),
-                                trailing: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      timeText,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: (hasUnread || hasMissed)
-                                            ? FontWeight.bold
-                                            : FontWeight.normal,
-                                        color: hasMissed
-                                            ? Colors.redAccent
-                                            : (hasUnread
-                                                ? const Color(0xFF1A73E8)
-                                                : Colors.grey.shade600),
-                                      ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    'কোনো চ্যাট নেই',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: titleColor,
                                     ),
-                                    if (hasMissed || hasUnread) ...[
-                                      const SizedBox(height: 5),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (hasMissed)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: Colors.redAccent,
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  const Icon(
-                                                    Icons.call_missed,
-                                                    color: Colors.white,
-                                                    size: 11,
-                                                  ),
-                                                  const SizedBox(width: 2),
-                                                  Text(
-                                                    '$missedCount',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          if (hasMissed &&
-                                              unreadCount > missedCount)
-                                            const SizedBox(width: 4),
-                                          if (!hasMissed && hasUnread)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 7,
-                                                      vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFF1A73E8),
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Text(
-                                                '$unreadCount',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            )
-                                          else if (hasMissed &&
-                                              unreadCount > missedCount)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFF1A73E8),
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Text(
-                                                '${unreadCount - missedCount}',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'নিচের বাটনে ট্যাপ করে নাম বা জিমেইল দিয়ে বন্ধুদের খুঁজে বের করুন এবং মেসেজ বা কল করুন।',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: hintColor),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
+                      final chats = snapshot.data!.docs.toList()
+                        ..sort((a, b) {
+                          final tA = (a.data()
+                              as Map<String, dynamic>)['lastMessageTime']
+                              as Timestamp?;
+                          final tB = (b.data()
+                              as Map<String, dynamic>)['lastMessageTime']
+                              as Timestamp?;
+                          if (tA == null) return 1;
+                          if (tB == null) return -1;
+                          return tB.compareTo(tA);
+                        });
+
+                      final filteredChats = chats.where((doc) {
+                        if (_searchQuery.isEmpty) return true;
+                        final data = doc.data() as Map<String, dynamic>;
+                        final participants =
+                            List<String>.from(data['participants'] ?? []);
+                        final otherId = participants.firstWhere(
+                          (id) => id != currentUser.uid,
+                          orElse: () => currentUser.uid,
+                        );
+                        final usersMap =
+                            (data['users'] as Map<String, dynamic>?) ?? {};
+                        final otherUser =
+                            (usersMap[otherId] as Map<String, dynamic>?) ?? {};
+                        final name =
+                            (otherUser['name'] ?? 'User').toString().toLowerCase();
+                        final lastMsg =
+                            (data['lastMessage'] ?? '').toString().toLowerCase();
+                        return name.contains(_searchQuery) ||
+                            lastMsg.contains(_searchQuery);
+                      }).toList();
+
+                      if (filteredChats.isEmpty) {
+                        return Center(
+                          child: Text(
+                            'কোনো চ্যাট খুঁজে পাওয়া যায়নি',
+                            style: TextStyle(color: hintColor, fontSize: 15),
+                          ),
+                        );
+                      }
+
+                      return ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(14, 2, 14, 96),
+                        itemCount: filteredChats.length,
+                        itemBuilder: (context, index) {
+                          final data = filteredChats[index].data()
+                              as Map<String, dynamic>;
+                          final participants =
+                              List<String>.from(data['participants'] ?? []);
+                          final otherId = participants.firstWhere(
+                            (id) => id != currentUser.uid,
+                            orElse: () => currentUser.uid,
+                          );
+
+                          final usersMap =
+                              (data['users'] as Map<String, dynamic>?) ?? {};
+                          final otherUser =
+                              (usersMap[otherId] as Map<String, dynamic>?) ??
+                                  {};
+                          final name = (otherUser['name'] ?? 'User').toString();
+                          final email = (otherUser['email'] ?? '').toString();
+                          final lastMsg =
+                              (data['lastMessage'] ?? '').toString();
+                          final lastMessageType =
+                              (data['lastMessageType'] ?? 'text').toString();
+                          final lastCallStatus =
+                              (data['lastCallStatus'] ?? '').toString();
+                          final lastCallIsVideo =
+                              data['lastCallIsVideo'] == true;
+                          final lastCallDurationSec =
+                              (data['lastCallDurationSec'] as num?)?.toInt() ??
+                                  0;
+
+                          final timeText = _formatDate(
+                              data['lastMessageTime'] as Timestamp?);
+
+                          final unreadMap =
+                              (data['unreadCount'] as Map<String, dynamic>?) ??
+                                  {};
+                          final unreadCount =
+                              (unreadMap[currentUser.uid] as num?)?.toInt() ??
+                                  0;
+                          final hasUnread = unreadCount > 0;
+
+                          final missedMap = (data['missedCallCount']
+                                  as Map<String, dynamic>?) ??
+                              {};
+                          final missedCount =
+                              (missedMap[currentUser.uid] as num?)?.toInt() ??
+                                  0;
+                          final hasMissed = missedCount > 0;
+
+                          final typingMap =
+                              (data['typing'] as Map<String, dynamic>?) ?? {};
+                          final isOtherTyping = typingMap[otherId] == true;
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            decoration: BoxDecoration(
+                              color: cardFill,
+                              borderRadius: BorderRadius.circular(40),
+                              border:
+                                  Border.all(color: cardBorder, width: 1.2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: cardShadow,
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
                                 ),
+                              ],
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(40),
                                 onTap: () {
                                   Navigator.push(
                                     context,
@@ -887,34 +934,375 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ),
                                   );
                                 },
-                              );
-                            },
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(10, 8, 16, 8),
+                                  child: Row(
+                                    children: [
+                                      NotificationAndPresenceService
+                                          .buildUserAvatarWithStatus(
+                                        userId: otherId,
+                                        dotSize: 14,
+                                        showOfflineTime: true,
+                                        avatar: Container(
+                                          width: 52,
+                                          height: 52,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            gradient: const LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: [
+                                                Color(0xFF1E90FF),
+                                                Color(0xFF0039A6),
+                                              ],
+                                            ),
+                                            border: Border.all(
+                                              color: const Color(0xFF4DA6FF),
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            name.isNotEmpty
+                                                ? name[0].toUpperCase()
+                                                : 'U',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 21,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 13),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 16.5,
+                                                color: titleColor,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            _buildChatSubtitle(
+                                              isOtherTyping: isOtherTyping,
+                                              accentBlue: accentBlue,
+                                              isDark: isDark,
+                                              hasUnread: hasUnread,
+                                              unreadCount: unreadCount,
+                                              missedCount: missedCount,
+                                              lastMsg: lastMsg,
+                                              lastMessageType: lastMessageType,
+                                              lastCallStatus: lastCallStatus,
+                                              lastCallIsVideo: lastCallIsVideo,
+                                              lastCallDurationSec:
+                                                  lastCallDurationSec,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            timeText,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: hasMissed
+                                                  ? Colors.redAccent
+                                                  : accentBlue,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 5),
+                                          if (hasMissed || hasUnread)
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (hasMissed)
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.redAccent,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        const Icon(
+                                                          Icons.call_missed,
+                                                          color: Colors.white,
+                                                          size: 11,
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 2),
+                                                        Text(
+                                                          '$missedCount',
+                                                          style:
+                                                              const TextStyle(
+                                                            color: Colors.white,
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                if (hasMissed &&
+                                                    unreadCount > missedCount)
+                                                  const SizedBox(width: 4),
+                                                if (!hasMissed && hasUnread)
+                                                  Container(
+                                                    width: 23,
+                                                    height: 23,
+                                                    alignment: Alignment.center,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFF0066FF),
+                                                      shape: BoxShape.circle,
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: const Color(
+                                                                  0xFF0066FF)
+                                                              .withAlpha(130),
+                                                          blurRadius: 8,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    child: Text(
+                                                      '$unreadCount',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  )
+                                                else if (hasMissed &&
+                                                    unreadCount > missedCount)
+                                                  Container(
+                                                    width: 22,
+                                                    height: 22,
+                                                    alignment: Alignment.center,
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                      color: Color(0xFF0066FF),
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    child: Text(
+                                                      '${unreadCount - missedCount}',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            )
+                                          else
+                                            const SizedBox(height: 23),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           );
                         },
-                      ),
-                    ),
-                  ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-              floatingActionButton: FloatingActionButton(
-                backgroundColor: themeColor,
-                foregroundColor: Colors.white,
-                tooltip: 'নতুন চ্যাট',
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const SearchUsersScreen()),
-                  );
-                },
-                child: const Icon(Icons.message),
-              ),
-            );
-          },
-        );
-      },
+              ],
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: Container(
+        width: 62,
+        height: 62,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF1E90FF), Color(0xFF0044CC)],
+          ),
+          border: Border.all(
+            color: const Color(0xFF66B8FF),
+            width: 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0066FF).withAlpha(165),
+              blurRadius: 18,
+              spreadRadius: 2,
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SearchUsersScreen()),
+              );
+            },
+            child: const Icon(
+              Icons.chat_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
+          ),
+        ),
+      ),
     );
   }
+}
+
+class _RoyalWaveBackgroundPainter extends CustomPainter {
+  final bool isDark;
+  _RoyalWaveBackgroundPainter({required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // ১. উপরের রয়্যাল ব্লু ওয়েভ ব্যানার
+    final topPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isDark
+            ? [
+                const Color(0xFF001C55),
+                const Color(0xFF0047B3),
+                const Color(0xFF0077FF),
+              ]
+            : [
+                const Color(0xFF0039A6),
+                const Color(0xFF0066FF),
+                const Color(0xFF3399FF),
+              ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, 155));
+
+    final topPath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, 105)
+      ..quadraticBezierTo(size.width * 0.72, 72, size.width * 0.45, 118)
+      ..quadraticBezierTo(size.width * 0.2, 152, 0, 125)
+      ..close();
+    canvas.drawPath(topPath, topPaint);
+
+    // উপরের গ্লোয়িং হাইলাইট লাইন
+    final glowLinePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..color = const Color(0xFF66C2FF).withAlpha(isDark ? 190 : 150);
+    final topGlow = Path()
+      ..moveTo(0, 125)
+      ..quadraticBezierTo(size.width * 0.2, 152, size.width * 0.45, 118)
+      ..quadraticBezierTo(size.width * 0.72, 72, size.width, 105);
+    canvas.drawPath(topGlow, glowLinePaint);
+
+    // ২. নিচের বামপাশের ডট ম্যাট্রিক্স প্যাটার্ন
+    final dotPaint = Paint()
+      ..color = (isDark ? const Color(0xFF2563EB) : const Color(0xFF3B82F6))
+          .withAlpha(135);
+    const startX = 22.0;
+    final startY = size.height - 235;
+    for (int r = 0; r < 6; r++) {
+      for (int c = 0; c < 5; c++) {
+        canvas.drawCircle(
+          Offset(startX + c * 15.0, startY + r * 15.0),
+          2.3,
+          dotPaint,
+        );
+      }
+    }
+
+    // ৩. নিচের রয়্যাল ব্লু সিল্ক ওয়েভ
+    final bottomPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: isDark
+            ? [
+                const Color(0xFF0055D4),
+                const Color(0xFF002B80),
+                const Color(0xFF001440),
+              ]
+            : [
+                const Color(0xFF1A75FF),
+                const Color(0xFF0047B3),
+                const Color(0xFF002B80),
+              ],
+      ).createShader(Rect.fromLTWH(0, size.height - 210, size.width, 210));
+
+    final bottomPath = Path()
+      ..moveTo(0, size.height)
+      ..lineTo(0, size.height - 75)
+      ..quadraticBezierTo(
+        size.width * 0.35,
+        size.height - 45,
+        size.width * 0.62,
+        size.height - 135,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.85,
+        size.height - 205,
+        size.width,
+        size.height - 185,
+      )
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(bottomPath, bottomPaint);
+
+    final bottomGlow = Path()
+      ..moveTo(0, size.height - 75)
+      ..quadraticBezierTo(
+        size.width * 0.35,
+        size.height - 45,
+        size.width * 0.62,
+        size.height - 135,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.85,
+        size.height - 205,
+        size.width,
+        size.height - 185,
+      );
+    canvas.drawPath(bottomGlow, glowLinePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RoyalWaveBackgroundPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }
 
 class _InAppUpdateDialog extends StatefulWidget {
@@ -1058,7 +1446,7 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Row(
           children: [
-            const Icon(Icons.system_update, color: Color(0xFF008069)),
+            const Icon(Icons.system_update, color: Color(0xFF005CE6)),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1079,7 +1467,7 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
               if (_isDownloading) ...[
                 LinearProgressIndicator(
                   value: _progress > 0 ? _progress : null,
-                  color: const Color(0xFF008069),
+                  color: const Color(0xFF005CE6),
                   minHeight: 7,
                   borderRadius: BorderRadius.circular(6),
                 ),
@@ -1110,7 +1498,7 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
                     fontSize: 12.5,
                     color: _hasError
                         ? Colors.red.shade700
-                        : const Color(0xFF008069),
+                        : const Color(0xFF005CE6),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1137,7 +1525,7 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
           if (!_isDownloading)
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF008069),
+                backgroundColor: const Color(0xFF005CE6),
                 foregroundColor: Colors.white,
               ),
               icon: Icon(readyToInstall ? Icons.install_mobile : Icons.download),
