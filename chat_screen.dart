@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:universal_messenger/screens/call_screen.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
+import 'package:universal_messenger/theme/app_theme.dart';
 
 class _UploadCancelledException implements Exception {}
 
@@ -67,13 +68,13 @@ class _NativeChatInputController {
 
 class _NativeAndroidChatInput extends StatefulWidget {
   final _NativeChatInputController controller;
-  final bool isDark;
+  final AppPalette palette;
   final ValueChanged<String> onChanged;
 
   const _NativeAndroidChatInput({
     super.key,
     required this.controller,
-    required this.isDark,
+    required this.palette,
     required this.onChanged,
   });
 
@@ -94,8 +95,10 @@ class _NativeAndroidChatInputState extends State<_NativeAndroidChatInput> {
   @override
   void didUpdateWidget(covariant _NativeAndroidChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isDark != widget.isDark) {
-      _channel?.invokeMethod('setTheme', widget.isDark).catchError((_) {});
+    if (oldWidget.palette.isDark != widget.palette.isDark) {
+      _channel
+          ?.invokeMethod('setTheme', widget.palette.isDark)
+          .catchError((_) {});
     }
   }
 
@@ -129,10 +132,17 @@ class _NativeAndroidChatInputState extends State<_NativeAndroidChatInput> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = widget.palette.isDark;
     return Container(
       decoration: BoxDecoration(
-        color: widget.isDark ? const Color(0xFF2A3942) : Colors.white,
+        color: isDark
+            ? const Color(0xFF1A2840)
+            : widget.palette.inputBackground,
         borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: widget.palette.cardBorder,
+          width: 1.1,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
@@ -153,7 +163,7 @@ class _NativeAndroidChatInputState extends State<_NativeAndroidChatInput> {
               layoutDirection: TextDirection.ltr,
               creationParams: <String, dynamic>{
                 'hint': 'মেসেজ লিখুন...',
-                'isDark': widget.isDark,
+                'isDark': isDark,
               },
               creationParamsCodec: const StandardMessageCodec(),
               onFocus: () {
@@ -634,7 +644,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _openScheduleMessageSheet(Color barColor) async {
+  Future<void> _openScheduleMessageSheet(
+      Color barColor, AppPalette palette) async {
     final text =
         _normalizeSpaces(await _nativeInputController.fetchLatestText()).trim();
     if (!mounted) return;
@@ -655,9 +666,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
     await showModalBottomSheet(
       context: context,
+      backgroundColor: palette.cardBackground,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: palette.cardBorder),
+      ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -699,7 +713,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         width: 42,
                         height: 4,
                         decoration: BoxDecoration(
-                            color: Colors.grey.shade400,
+                            color: palette.secondaryText.withAlpha(110),
                             borderRadius: BorderRadius.circular(4)),
                       ),
                     ),
@@ -708,9 +722,14 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         Icon(Icons.schedule_send_rounded, color: barColor),
                         const SizedBox(width: 8),
-                        const Text('মেসেজ শিডিউল করুন',
-                            style: TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.bold)),
+                        Text(
+                          'মেসেজ শিডিউল করুন',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: palette.primaryText,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -718,13 +737,16 @@ class _ChatScreenState extends State<ChatScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: barColor.withOpacity(0.1),
+                        color: barColor.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(text,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.notoSansBengali(fontSize: 13)),
+                          style: GoogleFonts.notoSansBengali(
+                            fontSize: 13,
+                            color: palette.primaryText,
+                          )),
                     ),
                     const SizedBox(height: 12),
                     Wrap(
@@ -760,16 +782,29 @@ class _ChatScreenState extends State<ChatScreen> {
                           const EdgeInsets.symmetric(horizontal: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: Colors.grey.shade400),
+                        side: BorderSide(color: palette.cardBorder),
                       ),
                       leading:
                           Icon(Icons.calendar_month_rounded, color: barColor),
-                      title: const Text('তারিখ ও সময়',
-                          style: TextStyle(fontSize: 12)),
-                      subtitle: Text(_formatDateTime(selectedDateTime),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 14)),
-                      trailing: const Icon(Icons.edit_calendar_rounded),
+                      title: Text(
+                        'তারিখ ও সময়',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.secondaryText,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _formatDateTime(selectedDateTime),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: palette.primaryText,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.edit_calendar_rounded,
+                        color: palette.primaryText,
+                      ),
                       onTap: pickCustomDateTime,
                     ),
                     const SizedBox(height: 16),
@@ -817,12 +852,15 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _openPendingScheduledList(
-      List<QueryDocumentSnapshot> pendingDocs, Color barColor) {
+  void _openPendingScheduledList(List<QueryDocumentSnapshot> pendingDocs,
+      Color barColor, AppPalette palette) {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      backgroundColor: palette.cardBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        side: BorderSide(color: palette.cardBorder),
+      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -835,19 +873,27 @@ class _ChatScreenState extends State<ChatScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                        color: Colors.grey.shade400,
+                        color: palette.secondaryText.withAlpha(110),
                         borderRadius: BorderRadius.circular(4))),
               ),
               const SizedBox(height: 12),
-              Text('শিডিউল মেসেজ (${pendingDocs.length})',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold)),
+              Text(
+                'শিডিউল মেসেজ (${pendingDocs.length})',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: palette.primaryText,
+                ),
+              ),
               const SizedBox(height: 10),
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: pendingDocs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  separatorBuilder: (_, __) => Divider(
+                    height: 12,
+                    color: palette.cardBorder,
+                  ),
                   itemBuilder: (_, idx) {
                     final doc = pendingDocs[idx];
                     final d = (doc.data() as Map<String, dynamic>?) ??
@@ -861,13 +907,21 @@ class _ChatScreenState extends State<ChatScreen> {
                           backgroundColor: barColor.withOpacity(0.15),
                           child: Icon(Icons.schedule,
                               color: barColor, size: 20)),
-                      title: Text(msgText,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.notoSansBengali()),
+                      title: Text(
+                        msgText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.notoSansBengali(
+                          color: palette.primaryText,
+                        ),
+                      ),
                       subtitle: Text(
-                          ts != null ? _formatDateTime(ts) : 'অপেক্ষমাণ',
-                          style: const TextStyle(fontSize: 12)),
+                        ts != null ? _formatDateTime(ts) : 'অপেক্ষমাণ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.secondaryText,
+                        ),
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -957,8 +1011,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _showMessengerMessageMenu(
-      DocumentSnapshot doc, Map<String, dynamic> data, bool isMe, Color barColor) {
+  void _showMessengerMessageMenu(DocumentSnapshot doc,
+      Map<String, dynamic> data, bool isMe, Color barColor, AppPalette palette) {
     HapticFeedback.mediumImpact();
     final type = (data['type'] ?? 'text').toString();
     final text = _normalizeSpaces((data['text'] ?? '').toString());
@@ -970,9 +1024,8 @@ class _ChatScreenState extends State<ChatScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        final surfaceColor = isDark ? const Color(0xFF1F2C34) : Colors.white;
-        final primaryText = isDark ? Colors.white : Colors.black87;
+        final surfaceColor = palette.cardBackground;
+        final primaryText = palette.primaryText;
 
         return SafeArea(
           child: Column(
@@ -984,6 +1037,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 decoration: BoxDecoration(
                   color: surfaceColor,
                   borderRadius: BorderRadius.circular(32),
+                  border: Border.all(color: palette.cardBorder),
                   boxShadow: const [
                     BoxShadow(
                       color: Colors.black26,
@@ -1030,6 +1084,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(20),
                   ),
+                  border: Border(top: BorderSide(color: palette.cardBorder)),
                   boxShadow: const [
                     BoxShadow(
                       color: Colors.black26,
@@ -1073,7 +1128,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         color: primaryText,
                         onTap: () {
                           Navigator.pop(ctx);
-                          _showEditMessageDialog(doc, text, barColor);
+                          _showEditMessageDialog(doc, text, barColor, palette);
                         },
                       ),
                     if (isMe)
@@ -1097,7 +1152,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildReactionBadges(DocumentSnapshot doc, Map<String, dynamic> data,
-      bool isMe, Color barColor) {
+      bool isMe, Color barColor, AppPalette palette) {
     final raw = data['reactions'];
     if (raw is! Map || raw.isEmpty) return const SizedBox.shrink();
 
@@ -1121,7 +1176,8 @@ class _ChatScreenState extends State<ChatScreen> {
         bottom: 4,
       ),
       child: GestureDetector(
-        onTap: () => _showMessengerMessageMenu(doc, data, isMe, barColor),
+        onTap: () =>
+            _showMessengerMessageMenu(doc, data, isMe, barColor, palette),
         child: Wrap(
           spacing: 4,
           runSpacing: 4,
@@ -1131,10 +1187,12 @@ class _ChatScreenState extends State<ChatScreen> {
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: isMine ? barColor.withOpacity(0.16) : Colors.white,
+                color: isMine
+                    ? barColor.withOpacity(palette.isDark ? 0.28 : 0.16)
+                    : palette.cardBackground,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                    color: isMine ? barColor : Colors.grey.shade300, width: 1),
+                    color: isMine ? barColor : palette.cardBorder, width: 1),
                 boxShadow: const [
                   BoxShadow(
                       color: Colors.black12,
@@ -1151,9 +1209,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     Text(
                       '${entry.value}',
                       style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isMine ? barColor : Colors.black87),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: isMine
+                            ? (palette.isDark
+                                ? const Color(0xFF66B8FF)
+                                : barColor)
+                            : palette.primaryText,
+                      ),
                     ),
                   ],
                 ],
@@ -1557,16 +1620,27 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _showEditMessageDialog(
-      DocumentSnapshot doc, String oldText, Color barColor) {
+      DocumentSnapshot doc, String oldText, Color barColor, AppPalette palette) {
     final editController = TextEditingController(text: oldText);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('মেসেজ এডিট করুন'),
+        backgroundColor: palette.cardBackground,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: palette.cardBorder),
+        ),
+        title: Text(
+          'মেসেজ এডিট করুন',
+          style: TextStyle(
+            color: palette.primaryText,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         content: TextField(
           controller: editController,
           autofocus: true,
-          style: GoogleFonts.notoSansBengali(),
+          style: GoogleFonts.notoSansBengali(color: palette.primaryText),
           keyboardType: TextInputType.multiline,
           textInputAction: TextInputAction.newline,
           autocorrect: false,
@@ -1578,8 +1652,16 @@ class _ChatScreenState extends State<ChatScreen> {
           spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
           maxLines: 4,
           minLines: 1,
-          decoration: const InputDecoration(
-              border: OutlineInputBorder(), hintText: 'নতুন মেসেজ লিখুন...'),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: palette.inputBackground,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: palette.cardBorder),
+            ),
+            hintText: 'নতুন মেসেজ লিখুন...',
+            hintStyle: TextStyle(color: palette.secondaryText),
+          ),
         ),
         actions: [
           TextButton(
@@ -1669,18 +1751,25 @@ class _ChatScreenState extends State<ChatScreen> {
     return '$hour:$min $period';
   }
 
-  Widget _buildMessageContent(Map<String, dynamic> data, Color accentColor) {
+  Widget _buildMessageContent(
+    Map<String, dynamic> data,
+    Color accentColor,
+    AppPalette palette,
+  ) {
     final type = (data['type'] ?? 'text').toString();
     final text = _normalizeSpaces((data['text'] ?? '').toString());
     final fileUrl = (data['fileUrl'] ?? '').toString();
     final fileName = (data['fileName'] ?? text).toString();
     final fileSize = (data['fileSize'] ?? '').toString();
+    final isDark = palette.isDark;
 
     if (type == 'call') {
       final isVideo = data['isVideo'] == true;
       final isMissed = (data['callStatus'] ?? '') == 'missed';
       final durationSec = (data['durationSec'] as num?)?.toInt() ?? 0;
-      final iconColor = isMissed ? Colors.redAccent : const Color(0xFF2E7D32);
+      final iconColor = isMissed
+          ? Colors.redAccent
+          : (isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A));
       final titleText = isMissed
           ? (isVideo ? 'Missed video call' : 'Missed voice call')
           : (isVideo ? 'Video call' : 'Voice call');
@@ -1694,7 +1783,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: iconColor.withOpacity(0.10),
+            color: iconColor.withOpacity(isDark ? 0.16 : 0.10),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
@@ -1702,7 +1791,7 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               CircleAvatar(
                 radius: 17,
-                backgroundColor: iconColor.withOpacity(0.18),
+                backgroundColor: iconColor.withOpacity(0.20),
                 child: Icon(
                   isMissed
                       ? Icons.call_missed
@@ -1720,14 +1809,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
-                      color: isMissed ? Colors.red.shade700 : Colors.black87,
+                      color: isMissed ? Colors.redAccent : palette.primaryText,
                     ),
                   ),
                   Text(
                     subText,
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey.shade700,
+                      color: palette.secondaryText,
                     ),
                   ),
                 ],
@@ -1743,7 +1832,7 @@ class _ChatScreenState extends State<ChatScreen> {
         text,
         style: GoogleFonts.notoSansBengali(
           fontSize: 15,
-          color: Colors.black87,
+          color: palette.primaryText,
           height: 1.35,
         ),
       );
@@ -1818,8 +1907,10 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             if (fileSize.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(fileSize,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+              Text(
+                fileSize,
+                style: TextStyle(fontSize: 11, color: palette.secondaryText),
+              ),
             ],
           ],
         ),
@@ -1899,27 +1990,27 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     IconData iconData = Icons.insert_drive_file;
-    Color iconColor = accentColor;
+    Color iconColor = isDark ? const Color(0xFF66B8FF) : accentColor;
     final lowerName = fileName.toLowerCase();
     if (type == 'pdf') {
       iconData = Icons.picture_as_pdf;
-      iconColor = Colors.red.shade700;
+      iconColor = Colors.redAccent;
     } else if (type == 'audio') {
       iconData = Icons.audiotrack_rounded;
-      iconColor = Colors.deepPurple;
+      iconColor = isDark ? const Color(0xFFC084FC) : Colors.deepPurple;
     } else if (lowerName.endsWith('.zip') ||
         lowerName.endsWith('.rar') ||
         lowerName.endsWith('.7z')) {
       iconData = Icons.folder_zip_rounded;
-      iconColor = Colors.amber.shade800;
+      iconColor = Colors.amber.shade700;
     } else if (lowerName.endsWith('.apk')) {
       iconData = Icons.android_rounded;
-      iconColor = Colors.green.shade700;
+      iconColor = isDark ? const Color(0xFF4ADE80) : Colors.green.shade700;
     } else if (lowerName.endsWith('.doc') ||
         lowerName.endsWith('.docx') ||
         lowerName.endsWith('.txt')) {
       iconData = Icons.description_rounded;
-      iconColor = Colors.blue.shade700;
+      iconColor = isDark ? const Color(0xFF60A5FA) : Colors.blue.shade700;
     }
 
     return InkWell(
@@ -1928,30 +2019,39 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.05),
-            borderRadius: BorderRadius.circular(10)),
+          color: isDark
+              ? Colors.white.withOpacity(0.07)
+              : Colors.black.withOpacity(0.045),
+          borderRadius: BorderRadius.circular(10),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             CircleAvatar(
-                backgroundColor: iconColor.withOpacity(0.15),
+                backgroundColor: iconColor.withOpacity(0.16),
                 child: Icon(iconData, color: iconColor)),
             const SizedBox(width: 10),
             Flexible(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(fileName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          color: Colors.black87)),
                   Text(
-                      '${fileSize.isNotEmpty ? '$fileSize • ' : ''}ট্যাপ করে খুলুন',
-                      style:
-                          TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                    fileName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                      color: palette.primaryText,
+                    ),
+                  ),
+                  Text(
+                    '${fileSize.isNotEmpty ? '$fileSize • ' : ''}ট্যাপ করে খুলুন',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.secondaryText,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1974,6 +2074,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.of(context);
+    final isDark = palette.isDark;
+
     return ValueListenableBuilder<Color>(
       valueListenable: AppSettingsController.chatThemeColor,
       builder: (context, chatColor, _) {
@@ -1983,606 +2086,693 @@ class _ChatScreenState extends State<ChatScreen> {
             final isDefaultBg = chatColor.value ==
                 AppSettingsController.defaultChatBgColor.value;
             final barColor = isDefaultBg
-                ? AppSettingsController.appThemeColor.value
+                ? (isDark ? const Color(0xFF0047B3) : palette.primaryBlue)
                 : chatColor;
+            final accentOnSurface =
+                isDark ? const Color(0xFF66B8FF) : barColor;
             final hasChatBgImage =
                 chatImagePath != null && File(chatImagePath).existsSync();
-            final isDark = Theme.of(context).brightness == Brightness.dark;
 
-            return Scaffold(
-              appBar: AppBar(
-                backgroundColor: barColor,
-                foregroundColor: Colors.white,
-                titleSpacing: 0,
-                title: Row(
-                  children: [
-                    NotificationAndPresenceService.buildUserAvatarWithStatus(
-                      userId: widget.receiverId,
-                      dotSize: 11,
-                      showOfflineTime: false,
-                      avatar: CircleAvatar(
-                        radius: 18,
-                        backgroundColor: Colors.white24,
-                        child: Text(
+            final sentBubbleColor = isDefaultBg
+                ? (isDark
+                    ? const Color(0xFF0D347A)
+                    : const Color(0xFFDCEBFF))
+                : (isDark
+                    ? Color.lerp(const Color(0xFF0B172A), chatColor, 0.38)!
+                    : Color.lerp(Colors.white, chatColor, 0.22)!);
+            final sentBubbleBorder = isDefaultBg
+                ? (isDark
+                    ? const Color(0xFF1D56B8)
+                    : const Color(0xFFB6D3FA))
+                : barColor.withOpacity(0.45);
+
+            final receivedBubbleColor = palette.cardBackground;
+            final receivedBubbleBorder = palette.cardBorder;
+
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle.light,
+              child: Scaffold(
+                backgroundColor: palette.background,
+                appBar: AppBar(
+                  backgroundColor: barColor,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  titleSpacing: 0,
+                  title: Row(
+                    children: [
+                      NotificationAndPresenceService.buildUserAvatarWithStatus(
+                        userId: widget.receiverId,
+                        dotSize: 11,
+                        showOfflineTime: false,
+                        avatar: CircleAvatar(
+                          radius: 18,
+                          backgroundColor: Colors.white24,
+                          child: Text(
                             widget.receiverName.isNotEmpty
                                 ? widget.receiverName[0].toUpperCase()
                                 : 'U',
-                            style: const TextStyle(color: Colors.white)),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: StreamBuilder<DocumentSnapshot>(
-                        stream: _receiverUserStream,
-                        builder: (context, snap) {
-                          final uData =
-                              snap.data?.data() as Map<String, dynamic>?;
-                          final activeNow =
-                              NotificationAndPresenceService.isUserActive(
-                                  uData);
-                          final statusText =
-                              NotificationAndPresenceService.formatLastSeen(
-                                  uData);
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(widget.receiverName,
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold),
-                                  overflow: TextOverflow.ellipsis),
-                              Text(
-                                statusText,
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: activeNow
-                                        ? Colors.lightGreenAccent
-                                        : Colors.white70,
-                                    fontWeight: activeNow
-                                        ? FontWeight.w600
-                                        : FontWeight.normal),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  IconButton(
-                      icon: const Icon(Icons.call),
-                      onPressed: () => _startCall(false)),
-                  IconButton(
-                      icon: const Icon(Icons.videocam),
-                      onPressed: () => _startCall(true)),
-                ],
-              ),
-              body: Container(
-                decoration: hasChatBgImage
-                    ? BoxDecoration(
-                        image: DecorationImage(
-                            image: FileImage(File(chatImagePath)),
-                            fit: BoxFit.cover))
-                    : BoxDecoration(
-                        color: isDark
-                            ? (isDefaultBg
-                                ? const Color(0xFF0B141A)
-                                : chatColor.withOpacity(0.25))
-                            : (isDefaultBg
-                                ? const Color(0xFFECE5DD)
-                                : chatColor.withOpacity(0.18)),
-                      ),
-                child: Column(
-                  children: [
-                    if (_isUploading)
-                      Container(
-                        color: isDark
-                            ? const Color(0xFF1F2C34)
-                            : Colors.teal.shade50,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'আপলোড হচ্ছে${_uploadingTotalCount > 1 ? ' ($_uploadingCurrentIndex/$_uploadingTotalCount)' : ''}: $_uploadingFileName${_uploadingFileSize.isNotEmpty ? ' ($_uploadingFileSize)' : ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: isDark
-                                          ? Colors.white
-                                          : Colors.black87,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${(_uploadProgress * 100).toStringAsFixed(0)}%',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark
-                                        ? Colors.lightGreenAccent
-                                        : barColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  onTap: _cancelUpload,
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.red.shade600,
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.close,
-                                            size: 14, color: Colors.white),
-                                        SizedBox(width: 2),
-                                        Text(
-                                          'বাতিল',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
                             ),
-                            const SizedBox(height: 6),
-                            LinearProgressIndicator(
-                              value:
-                                  _uploadProgress > 0 ? _uploadProgress : null,
-                              color: barColor,
-                              minHeight: 4,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    if (_isLoadingMore)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: barColor)),
-                      ),
-                    Expanded(
-                      child: StreamBuilder<QuerySnapshot>(
-                        stream: _messagesStream,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                                  ConnectionState.waiting &&
-                              !snapshot.hasData) {
-                            return const Center(
-                                child: CircularProgressIndicator());
-                          }
-                          final messages = snapshot.data?.docs ?? [];
-                          _lastFetchedCount = messages.length;
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: StreamBuilder<DocumentSnapshot>(
+                          stream: _receiverUserStream,
+                          builder: (context, snap) {
+                            final uData =
+                                snap.data?.data() as Map<String, dynamic>?;
+                            final activeNow =
+                                NotificationAndPresenceService.isUserActive(
+                                    uData);
+                            final statusText =
+                                NotificationAndPresenceService.formatLastSeen(
+                                    uData);
 
-                          if (messages.isEmpty) {
-                            return Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 10),
-                                decoration: BoxDecoration(
-                                    color: Colors.black45,
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: const Text(
-                                    'এখনো কোনো মেসেজ নেই।\nনিচে লিখে কথোপকথন শুরু করুন!',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: Colors.white)),
-                              ),
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(widget.receiverName,
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold),
+                                    overflow: TextOverflow.ellipsis),
+                                Text(
+                                  statusText,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: activeNow
+                                          ? Colors.lightGreenAccent
+                                          : Colors.white70,
+                                      fontWeight: activeNow
+                                          ? FontWeight.w600
+                                          : FontWeight.normal),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             );
-                          }
-
-                          _markMessagesAsSeen(messages);
-
-                          return ListView.builder(
-                            controller: _scrollController,
-                            reverse: true,
-                            addAutomaticKeepAlives: false,
-                            addRepaintBoundaries: true,
-                            cacheExtent: 600,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 16),
-                            itemCount: messages.length,
-                            itemBuilder: (context, index) {
-                              final doc = messages[index];
-                              final data = doc.data() as Map<String, dynamic>;
-                              final isMe =
-                                  data['senderId'] == _currentUser.uid;
-                              final time =
-                                  _formatTime(data['timestamp'] as Timestamp?);
-                              final isSeen = data['isSeen'] == true;
-                              final isEdited = data['isEdited'] == true;
-                              final isCallMsg = (data['type'] ?? '') == 'call';
-                              final replyData =
-                                  data['replyTo'] as Map<String, dynamic>?;
-
-                              return Dismissible(
-                                key: ValueKey(doc.id),
-                                direction: DismissDirection.horizontal,
-                                confirmDismiss: (_) async {
-                                  _selectReplyMessage(doc.id, data, isMe);
-                                  return false;
-                                },
-                                background: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(left: 16),
-                                    child: CircleAvatar(
-                                        radius: 16,
-                                        backgroundColor:
-                                            barColor.withOpacity(0.2),
-                                        child: Icon(Icons.reply,
-                                            size: 18, color: barColor)),
-                                  ),
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    IconButton(
+                        icon: const Icon(Icons.call),
+                        onPressed: () => _startCall(false)),
+                    IconButton(
+                        icon: const Icon(Icons.videocam),
+                        onPressed: () => _startCall(true)),
+                  ],
+                ),
+                body: Container(
+                  decoration: hasChatBgImage
+                      ? BoxDecoration(
+                          image: DecorationImage(
+                              image: FileImage(File(chatImagePath)),
+                              fit: BoxFit.cover))
+                      : BoxDecoration(
+                          gradient: isDefaultBg
+                              ? LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    palette.background,
+                                    palette.backgroundSecondary,
+                                  ],
+                                )
+                              : null,
+                          color: isDefaultBg
+                              ? null
+                              : Color.alphaBlend(
+                                  chatColor.withOpacity(isDark ? 0.22 : 0.14),
+                                  palette.background,
                                 ),
-                                secondaryBackground: Align(
-                                  alignment: Alignment.centerRight,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(right: 16),
-                                    child: CircleAvatar(
-                                        radius: 16,
-                                        backgroundColor:
-                                            barColor.withOpacity(0.2),
-                                        child: Icon(Icons.reply,
-                                            size: 18, color: barColor)),
+                        ),
+                  child: Column(
+                    children: [
+                      if (_isUploading)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: palette.cardBackground,
+                            border: Border(
+                              bottom: BorderSide(color: palette.cardBorder),
+                            ),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'আপলোড হচ্ছে${_uploadingTotalCount > 1 ? ' ($_uploadingCurrentIndex/$_uploadingTotalCount)' : ''}: $_uploadingFileName${_uploadingFileSize.isNotEmpty ? ' ($_uploadingFileSize)' : ''}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.primaryText,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                child: Align(
-                                  alignment: isMe
-                                      ? Alignment.centerRight
-                                      : Alignment.centerLeft,
-                                  child: Column(
-                                    crossAxisAlignment: isMe
-                                        ? CrossAxisAlignment.end
-                                        : CrossAxisAlignment.start,
-                                    children: [
-                                      GestureDetector(
-                                        onLongPress: () =>
-                                            _showMessengerMessageMenu(
-                                                doc, data, isMe, barColor),
-                                        child: Container(
-                                          margin: const EdgeInsets.symmetric(
-                                              vertical: 4),
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 12, vertical: 8),
-                                          constraints: BoxConstraints(
-                                              maxWidth: MediaQuery.of(context)
-                                                      .size
-                                                      .width *
-                                                  0.78),
-                                          decoration: BoxDecoration(
-                                            color: isMe
-                                                ? (isDefaultBg
-                                                    ? const Color(0xFFD9FDD3)
-                                                    : Color.lerp(Colors.white,
-                                                        chatColor, 0.25))
-                                                : Colors.white,
-                                            borderRadius: BorderRadius.only(
-                                              topLeft:
-                                                  const Radius.circular(14),
-                                              topRight:
-                                                  const Radius.circular(14),
-                                              bottomLeft: Radius.circular(
-                                                  isMe ? 14 : 2),
-                                              bottomRight: Radius.circular(
-                                                  isMe ? 2 : 14),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${(_uploadProgress * 100).toStringAsFixed(0)}%',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: accentOnSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  InkWell(
+                                    onTap: _cancelUpload,
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.red.shade600,
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.close,
+                                              size: 14, color: Colors.white),
+                                          SizedBox(width: 2),
+                                          Text(
+                                            'বাতিল',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.white,
                                             ),
                                           ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              if (replyData != null)
-                                                Container(
-                                                  margin: const EdgeInsets.only(
-                                                      bottom: 6),
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 6),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.black
-                                                        .withOpacity(0.06),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            8),
-                                                    border: Border(
-                                                        left: BorderSide(
-                                                            color: barColor,
-                                                            width: 3)),
-                                                  ),
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                          (replyData[
-                                                                      'senderName'] ??
-                                                                  '')
-                                                              .toString(),
-                                                          style: TextStyle(
-                                                              fontSize: 11,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .bold,
-                                                              color: barColor)),
-                                                      const SizedBox(height: 2),
-                                                      Text(
-                                                          _normalizeSpaces(
-                                                              (replyData['text'] ??
-                                                                      '')
-                                                                  .toString()),
-                                                          maxLines: 2,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: GoogleFonts
-                                                              .notoSansBengali(
-                                                                  fontSize: 12,
-                                                                  color: Colors
-                                                                      .black54)),
-                                                    ],
-                                                  ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              LinearProgressIndicator(
+                                value: _uploadProgress > 0
+                                    ? _uploadProgress
+                                    : null,
+                                color: accentOnSurface,
+                                minHeight: 4,
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_isLoadingMore)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: accentOnSurface)),
+                        ),
+                      Expanded(
+                        child: StreamBuilder<QuerySnapshot>(
+                          stream: _messagesStream,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                    ConnectionState.waiting &&
+                                !snapshot.hasData) {
+                              return Center(
+                                  child: CircularProgressIndicator(
+                                      color: accentOnSurface));
+                            }
+                            final messages = snapshot.data?.docs ?? [];
+                            _lastFetchedCount = messages.length;
+
+                            if (messages.isEmpty) {
+                              return Center(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 18, vertical: 12),
+                                  decoration: BoxDecoration(
+                                    color: hasChatBgImage
+                                        ? Colors.black54
+                                        : palette.cardBackground,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: hasChatBgImage
+                                        ? null
+                                        : Border.all(
+                                            color: palette.cardBorder),
+                                  ),
+                                  child: Text(
+                                    'এখনো কোনো মেসেজ নেই।\nনিচে লিখে কথোপকথন শুরু করুন!',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: hasChatBgImage
+                                          ? Colors.white
+                                          : palette.secondaryText,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+
+                            _markMessagesAsSeen(messages);
+
+                            return ListView.builder(
+                              controller: _scrollController,
+                              reverse: true,
+                              addAutomaticKeepAlives: false,
+                              addRepaintBoundaries: true,
+                              cacheExtent: 600,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 16),
+                              itemCount: messages.length,
+                              itemBuilder: (context, index) {
+                                final doc = messages[index];
+                                final data =
+                                    doc.data() as Map<String, dynamic>;
+                                final isMe =
+                                    data['senderId'] == _currentUser.uid;
+                                final time = _formatTime(
+                                    data['timestamp'] as Timestamp?);
+                                final isSeen = data['isSeen'] == true;
+                                final isEdited = data['isEdited'] == true;
+                                final isCallMsg =
+                                    (data['type'] ?? '') == 'call';
+                                final replyData =
+                                    data['replyTo'] as Map<String, dynamic>?;
+
+                                final metaTextColor = isDark
+                                    ? const Color(0xFF9BB4D8)
+                                    : palette.secondaryText;
+
+                                return Dismissible(
+                                  key: ValueKey(doc.id),
+                                  direction: DismissDirection.horizontal,
+                                  confirmDismiss: (_) async {
+                                    _selectReplyMessage(doc.id, data, isMe);
+                                    return false;
+                                  },
+                                  background: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 16),
+                                      child: CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor:
+                                              barColor.withOpacity(0.2),
+                                          child: Icon(Icons.reply,
+                                              size: 18,
+                                              color: accentOnSurface)),
+                                    ),
+                                  ),
+                                  secondaryBackground: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 16),
+                                      child: CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor:
+                                              barColor.withOpacity(0.2),
+                                          child: Icon(Icons.reply,
+                                              size: 18,
+                                              color: accentOnSurface)),
+                                    ),
+                                  ),
+                                  child: Align(
+                                    alignment: isMe
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: Column(
+                                      crossAxisAlignment: isMe
+                                          ? CrossAxisAlignment.end
+                                          : CrossAxisAlignment.start,
+                                      children: [
+                                        GestureDetector(
+                                          onLongPress: () =>
+                                              _showMessengerMessageMenu(doc,
+                                                  data, isMe, barColor, palette),
+                                          child: Container(
+                                            margin: const EdgeInsets.symmetric(
+                                                vertical: 4),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 8),
+                                            constraints: BoxConstraints(
+                                                maxWidth: MediaQuery.of(context)
+                                                        .size
+                                                        .width *
+                                                    0.78),
+                                            decoration: BoxDecoration(
+                                              color: isMe
+                                                  ? sentBubbleColor
+                                                  : receivedBubbleColor,
+                                              border: Border.all(
+                                                color: isMe
+                                                    ? sentBubbleBorder
+                                                    : receivedBubbleBorder,
+                                                width: 1.0,
+                                              ),
+                                              borderRadius: BorderRadius.only(
+                                                topLeft:
+                                                    const Radius.circular(16),
+                                                topRight:
+                                                    const Radius.circular(16),
+                                                bottomLeft: Radius.circular(
+                                                    isMe ? 16 : 4),
+                                                bottomRight: Radius.circular(
+                                                    isMe ? 4 : 16),
+                                              ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: isDark
+                                                      ? Colors.black26
+                                                      : palette.primaryBlue
+                                                          .withAlpha(14),
+                                                  blurRadius: 6,
+                                                  offset: const Offset(0, 2),
                                                 ),
-                                              _buildMessageContent(
-                                                  data, barColor),
-                                              const SizedBox(height: 4),
-                                              Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.end,
-                                                children: [
-                                                  if (isEdited)
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                              right: 5),
-                                                      child: Text('Edited',
-                                                          style: TextStyle(
-                                                              fontSize: 10,
-                                                              fontStyle:
-                                                                  FontStyle
-                                                                      .italic,
-                                                              color: Colors
-                                                                  .grey
-                                                                  .shade600)),
+                                              ],
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                if (replyData != null)
+                                                  Container(
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 6),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 6),
+                                                    decoration: BoxDecoration(
+                                                      color: isDark
+                                                          ? Colors.white
+                                                              .withOpacity(0.08)
+                                                          : barColor
+                                                              .withOpacity(0.08),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                      border: Border(
+                                                          left: BorderSide(
+                                                              color:
+                                                                  accentOnSurface,
+                                                              width: 3)),
                                                     ),
-                                                  Text(time,
-                                                      style: TextStyle(
-                                                          fontSize: 10,
-                                                          color: Colors
-                                                              .grey.shade600)),
-                                                  if (isMe && !isCallMsg) ...[
-                                                    const SizedBox(width: 5),
-                                                    Text(
-                                                      isSeen ? 'Seen' : 'Sent',
-                                                      style: TextStyle(
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                            (replyData[
+                                                                        'senderName'] ??
+                                                                    '')
+                                                                .toString(),
+                                                            style: TextStyle(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .bold,
+                                                                color:
+                                                                    accentOnSurface)),
+                                                        const SizedBox(
+                                                            height: 2),
+                                                        Text(
+                                                            _normalizeSpaces(
+                                                                (replyData[
+                                                                            'text'] ??
+                                                                        '')
+                                                                    .toString()),
+                                                            maxLines: 2,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: GoogleFonts
+                                                                .notoSansBengali(
+                                                                    fontSize:
+                                                                        12,
+                                                                    color: palette
+                                                                        .secondaryText)),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                _buildMessageContent(
+                                                    data, barColor, palette),
+                                                const SizedBox(height: 4),
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.end,
+                                                  children: [
+                                                    if (isEdited)
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .only(right: 5),
+                                                        child: Text('Edited',
+                                                            style: TextStyle(
+                                                                fontSize: 10,
+                                                                fontStyle:
+                                                                    FontStyle
+                                                                        .italic,
+                                                                color:
+                                                                    metaTextColor)),
+                                                      ),
+                                                    Text(time,
+                                                        style: TextStyle(
+                                                            fontSize: 10,
+                                                            color:
+                                                                metaTextColor)),
+                                                    if (isMe && !isCallMsg) ...[
+                                                      const SizedBox(width: 5),
+                                                      Text(
+                                                        isSeen
+                                                            ? 'Seen'
+                                                            : 'Sent',
+                                                        style: TextStyle(
                                                           fontSize: 10,
                                                           fontWeight: isSeen
                                                               ? FontWeight.bold
                                                               : FontWeight
                                                                   .normal,
                                                           color: isSeen
-                                                              ? const Color(
-                                                                  0xFF1A73E8)
-                                                              : Colors.grey
-                                                                  .shade600),
-                                                    ),
+                                                              ? accentOnSurface
+                                                              : metaTextColor,
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ],
-                                                ],
-                                              ),
-                                            ],
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      _buildReactionBadges(
-                                          doc, data, isMe, barColor),
-                                    ],
+                                        _buildReactionBadges(doc, data, isMe,
+                                            barColor, palette),
+                                      ],
+                                    ),
                                   ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                      StreamBuilder<DocumentSnapshot>(
+                        stream: _chatDocStream,
+                        builder: (context, snapshot) {
+                          final chatData =
+                              snapshot.data?.data() as Map<String, dynamic>?;
+                          final typingMap =
+                              chatData?['typing'] as Map<String, dynamic>?;
+                          if (typingMap?[widget.receiverId] != true) {
+                            return const SizedBox.shrink();
+                          }
+
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              margin: const EdgeInsets.only(
+                                  left: 14, bottom: 6, top: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: palette.cardBackground,
+                                border: Border.all(
+                                  color: palette.cardBorder,
+                                  width: 1.0,
                                 ),
-                              );
-                            },
+                                borderRadius: const BorderRadius.only(
+                                  topLeft: Radius.circular(16),
+                                  topRight: Radius.circular(16),
+                                  bottomLeft: Radius.circular(4),
+                                  bottomRight: Radius.circular(16),
+                                ),
+                              ),
+                              child: _AnimatedWaitIndicator(
+                                  color: accentOnSurface),
+                            ),
                           );
                         },
                       ),
-                    ),
-                    StreamBuilder<DocumentSnapshot>(
-                      stream: _chatDocStream,
-                      builder: (context, snapshot) {
-                        final chatData =
-                            snapshot.data?.data() as Map<String, dynamic>?;
-                        final typingMap =
-                            chatData?['typing'] as Map<String, dynamic>?;
-                        if (typingMap?[widget.receiverId] != true) {
-                          return const SizedBox.shrink();
-                        }
-
-                        return Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.only(
-                                left: 14, bottom: 6, top: 2),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.only(
-                                topLeft: Radius.circular(14),
-                                topRight: Radius.circular(14),
-                                bottomLeft: Radius.circular(2),
-                                bottomRight: Radius.circular(14),
+                      StreamBuilder<QuerySnapshot>(
+                        stream: _scheduledStream,
+                        builder: (context, snap) {
+                          final docs = (snap.data?.docs ?? []).where((d) {
+                            final map = d.data() as Map<String, dynamic>?;
+                            return (map?['chatId'] ?? '') == _chatId;
+                          }).toList();
+                          if (docs.isEmpty) return const SizedBox.shrink();
+                          return GestureDetector(
+                            onTap: () => _openPendingScheduledList(
+                                docs, barColor, palette),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 7),
+                              color: barColor.withOpacity(isDark ? 0.22 : 0.12),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.schedule_send_rounded,
+                                      size: 16, color: accentOnSurface),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '${docs.length}টি শিডিউল মেসেজ অপেক্ষায় আছে (দেখতে ট্যাপ করুন)',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: palette.primaryText),
+                                    ),
+                                  ),
+                                  Icon(Icons.chevron_right,
+                                      size: 18, color: accentOnSurface),
+                                ],
                               ),
                             ),
-                            child: _AnimatedWaitIndicator(color: barColor),
-                          ),
-                        );
-                      },
-                    ),
-                    StreamBuilder<QuerySnapshot>(
-                      stream: _scheduledStream,
-                      builder: (context, snap) {
-                        final docs = (snap.data?.docs ?? []).where((d) {
-                          final map = d.data() as Map<String, dynamic>?;
-                          return (map?['chatId'] ?? '') == _chatId;
-                        }).toList();
-                        if (docs.isEmpty) return const SizedBox.shrink();
-                        return GestureDetector(
-                          onTap: () =>
-                              _openPendingScheduledList(docs, barColor),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 7),
-                            color: barColor.withOpacity(0.14),
-                            child: Row(
-                              children: [
-                                Icon(Icons.schedule_send_rounded,
-                                    size: 16, color: barColor),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    '${docs.length}টি শিডিউল মেসেজ অপেক্ষায় আছে (দেখতে ট্যাপ করুন)',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: isDark
-                                            ? Colors.white
-                                            : Colors.black87),
-                                  ),
-                                ),
-                                Icon(Icons.chevron_right,
-                                    size: 18, color: barColor),
-                              ],
+                          );
+                        },
+                      ),
+                      SafeArea(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: palette.cardBackground,
+                            border: Border(
+                              top: BorderSide(
+                                color: palette.cardBorder,
+                                width: 1.0,
+                              ),
                             ),
                           ),
-                        );
-                      },
-                    ),
-                    SafeArea(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 6),
-                        color: isDark
-                            ? const Color(0xFF1F2C34)
-                            : Colors.grey.shade100,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_replyingTo != null)
-                              Container(
-                                margin: const EdgeInsets.only(
-                                    bottom: 6, left: 4, right: 4),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF2A3942)
-                                      : Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border(
-                                      left: BorderSide(
-                                          color: barColor, width: 4)),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_replyingTo != null)
+                                Container(
+                                  margin: const EdgeInsets.only(
+                                      bottom: 6, left: 4, right: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: palette.inputBackground,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border(
+                                        left: BorderSide(
+                                            color: accentOnSurface, width: 4)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                                'Replying to ${_replyingTo!['senderName']}',
+                                                style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: accentOnSurface)),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                                _normalizeSpaces(
+                                                    (_replyingTo!['text'] ?? '')
+                                                        .toString()),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style:
+                                                    GoogleFonts.notoSansBengali(
+                                                        fontSize: 13,
+                                                        color: palette
+                                                            .secondaryText)),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.close, size: 18),
+                                        color: palette.secondaryText,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        onPressed: () =>
+                                            setState(() => _replyingTo = null),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                              'Replying to ${_replyingTo!['senderName']}',
-                                              style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: barColor)),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                              _normalizeSpaces(
-                                                  (_replyingTo!['text'] ?? '')
-                                                      .toString()),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.notoSansBengali(
-                                                  fontSize: 13,
-                                                  color: isDark
-                                                      ? Colors.white70
-                                                      : Colors.black87)),
-                                        ],
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  IconButton(
+                                      icon: Icon(Icons.attach_file,
+                                          color: accentOnSurface),
+                                      onPressed: _isUploading
+                                          ? null
+                                          : _pickAndSendFile),
+                                  Expanded(
+                                    child: _NativeAndroidChatInput(
+                                      key: const ValueKey('native_chat_input'),
+                                      controller: _nativeInputController,
+                                      palette: palette,
+                                      onChanged: _onTextChanged,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onLongPress: () =>
+                                        _openScheduleMessageSheet(
+                                            barColor, palette),
+                                    child: CircleAvatar(
+                                      backgroundColor: barColor,
+                                      radius: 23,
+                                      child: IconButton(
+                                        icon: const Icon(Icons.send,
+                                            color: Colors.white, size: 20),
+                                        tooltip:
+                                            'পাঠাতে ট্যাপ করুন, শিডিউল করতে হোল্ড করুন',
+                                        onPressed: _sendMessage,
                                       ),
                                     ),
-                                    IconButton(
-                                      icon: const Icon(Icons.close, size: 18),
-                                      color: isDark
-                                          ? Colors.white70
-                                          : Colors.black54,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: () =>
-                                          setState(() => _replyingTo = null),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                IconButton(
-                                    icon: Icon(Icons.attach_file,
-                                        color: barColor),
-                                    onPressed:
-                                        _isUploading ? null : _pickAndSendFile),
-                                Expanded(
-                                  child: _NativeAndroidChatInput(
-                                    key: const ValueKey('native_chat_input'),
-                                    controller: _nativeInputController,
-                                    isDark: isDark,
-                                    onChanged: _onTextChanged,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                GestureDetector(
-                                  onLongPress: () =>
-                                      _openScheduleMessageSheet(barColor),
-                                  child: CircleAvatar(
-                                    backgroundColor: barColor,
-                                    radius: 23,
-                                    child: IconButton(
-                                      icon: const Icon(Icons.send,
-                                          color: Colors.white, size: 20),
-                                      tooltip:
-                                          'পাঠাতে ট্যাপ করুন, শিডিউল করতে হোল্ড করুন',
-                                      onPressed: _sendMessage,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
