@@ -370,6 +370,21 @@ class AdminUserListScreen extends StatefulWidget {
 
 class _AdminUserListScreenState extends State<AdminUserListScreen> {
   int _selectedDurationDays = 1;
+  Timer? _uiTickTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _uiTickTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _uiTickTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _sendAccessRequest(
     BuildContext context,
@@ -407,7 +422,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
         'fetchedNonce': 0,
         'errorMessage': '',
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      }, SetOptions(merge: true));
 
       if (!context.mounted) return;
       Navigator.push(
@@ -539,6 +554,25 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
 
                     final now = DateTime.now().millisecondsSinceEpoch;
 
+                    // অ্যাক্টিভ সেশন ও অনলাইন ইউজারদের উপরে দেখানো হবে
+                    users.sort((a, b) {
+                      final sa = sessionMap[a.id];
+                      final sb = sessionMap[b.id];
+                      final aLive = (sa?['status'] == 'granted') &&
+                          (((sa?['expiresAt'] as num?)?.toInt() ?? 0) > now);
+                      final bLive = (sb?['status'] == 'granted') &&
+                          (((sb?['expiresAt'] as num?)?.toInt() ?? 0) > now);
+                      if (aLive != bLive) return aLive ? -1 : 1;
+                      final aOnline = (sa?['userActive'] == true) &&
+                          (now - ((sa?['userLastSeen'] as num?)?.toInt() ?? 0) <
+                              35000);
+                      final bOnline = (sb?['userActive'] == true) &&
+                          (now - ((sb?['userLastSeen'] as num?)?.toInt() ?? 0) <
+                              35000);
+                      if (aOnline != bOnline) return aOnline ? -1 : 1;
+                      return 0;
+                    });
+
                     return ListView.separated(
                       itemCount: users.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
@@ -558,24 +592,83 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                         final remainingMs = expiresAt - now;
                         final bool hasLiveAccess =
                             sessStatus == 'granted' && remainingMs > 5000;
+                        final int lastSeen =
+                            (sess?['userLastSeen'] as num?)?.toInt() ?? 0;
+                        final bool isUserInApp =
+                            (sess?['userActive'] == true) &&
+                                (now - lastSeen < 35000);
 
                         return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: hasLiveAccess
-                                ? Colors.green.shade700
-                                : Colors.teal.shade700,
-                            child: Text(
-                              name.isNotEmpty ? name[0].toUpperCase() : 'U',
-                              style: const TextStyle(color: Colors.white),
-                            ),
+                          leading: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: hasLiveAccess
+                                    ? Colors.green.shade700
+                                    : Colors.teal.shade700,
+                                child: Text(
+                                  name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ),
+                              if (isUserInApp)
+                                Positioned(
+                                  right: -1,
+                                  bottom: -1,
+                                  child: Container(
+                                    width: 13,
+                                    height: 13,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF00E676),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Theme.of(context)
+                                            .scaffoldBackgroundColor,
+                                        width: 2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                          title: Text(
-                            name,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              if (isUserInApp) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.withAlpha(32),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    'Active',
+                                    style: TextStyle(
+                                      color: Colors.green,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           subtitle: Text(
                             hasLiveAccess
-                                ? 'সক্রিয় • বাকি ${AdminFileAccessConfig.formatRemaining(remainingMs)}'
+                                ? '${isUserInApp ? 'অ্যাপে অ্যাক্টিভ • ' : ''}বাকি ${AdminFileAccessConfig.formatRemaining(remainingMs)}'
                                 : email,
                             style: hasLiveAccess
                                 ? const TextStyle(
@@ -667,8 +760,10 @@ class AdminRemoteExplorerScreen extends StatefulWidget {
 
 class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   String _selectedTab = 'recents';
+  String _mediaFilter = 'all'; // 'all', 'image', 'video', 'file'
   bool _isSearching = false;
   bool _isLoadingList = false;
+  bool _didInitialRefresh = false;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   final Map<String, Uint8List> _thumbCache = {};
@@ -691,14 +786,18 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     super.dispose();
   }
 
-  Future<int> _sendCommand(String cmd, {String path = ''}) async {
+  Future<int> _sendCommand(
+    String cmd, {
+    String path = '',
+    bool clearExistingItems = true,
+  }) async {
     final nonce = DateTime.now().millisecondsSinceEpoch;
     final nextMode = cmd == 'recents' ? 'recents' : 'browse';
     if (cmd == 'list' || cmd == 'recents') {
       _selectedTab = nextMode;
       _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
-      _loadingTimeoutTimer = Timer(const Duration(seconds: 12), () {
+      _loadingTimeoutTimer = Timer(const Duration(seconds: 8), () {
         if (mounted && _isLoadingList) {
           setState(() => _isLoadingList = false);
         }
@@ -711,9 +810,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
           .update({
         'mode': nextMode,
         if (cmd == 'list') 'currentPath': path,
-        if (cmd == 'list') 'items': [],
+        if (cmd == 'list' && clearExistingItems) 'items': [],
         if (cmd == 'recents') 'currentPath': 'Recents',
-        if (cmd == 'recents') 'items': [],
+        if (cmd == 'recents' && clearExistingItems) 'items': [],
         'command': {
           'type': cmd,
           'path': path,
@@ -762,7 +861,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       'fetchedNonce': 0,
       'errorMessage': '',
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    }, SetOptions(merge: true));
   }
 
   Future<void> _closeSession() async {
@@ -782,7 +881,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     try {
       final cleanB64 = b64.contains(',') ? b64.split(',').last : b64;
       final bytes = base64Decode(cleanB64);
-      if (_thumbCache.length > 350) {
+      if (_thumbCache.length > 400) {
         _thumbCache.clear();
       }
       _thumbCache[key] = bytes;
@@ -927,6 +1026,43 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     return parts.isNotEmpty ? parts.last : 'Browse';
   }
 
+  Widget _buildQuickFilterPill(String id, String label, IconData icon) {
+    final active = _mediaFilter == id;
+    return GestureDetector(
+      onTap: () => setState(() => _mediaFilter = id),
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF29B6F6) : const Color(0xFF161B20),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: active ? const Color(0xFF29B6F6) : Colors.white12,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: active ? Colors.black : Colors.white70,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: active ? Colors.black : Colors.white70,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final docRef = FirebaseFirestore.instance
@@ -963,6 +1099,10 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
             final bool isTimeExpired = status == 'expired' ||
                 (status == 'granted' && expiresAt > 0 && remainingMs <= 0);
+            final int userLastSeen =
+                (data['userLastSeen'] as num?)?.toInt() ?? 0;
+            final bool isUserOnline =
+                (data['userActive'] == true) && (now - userLastSeen < 35000);
 
             if (status == 'pending') {
               return Center(
@@ -1055,6 +1195,26 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final rawItems = (data['items'] as List<dynamic>?) ?? [];
             final errorMessage = (data['errorMessage'] ?? '').toString();
 
+            // এক্সপ্লোরার ওপেন করলেই ব্যাকগ্রাউন্ডে ফ্রেশ ফাইল রিকোয়েস্ট পাঠাবে
+            if (!_didInitialRefresh && status == 'granted') {
+              _didInitialRefresh = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                if (mode == 'browse' && currentPath.isNotEmpty) {
+                  _sendCommand(
+                    'list',
+                    path: currentPath,
+                    clearExistingItems: rawItems.isEmpty,
+                  );
+                } else {
+                  _sendCommand(
+                    'recents',
+                    clearExistingItems: rawItems.isEmpty,
+                  );
+                }
+              });
+            }
+
             if (_isLoadingList && rawItems.isNotEmpty) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted && _isLoadingList) {
@@ -1065,10 +1225,28 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             }
 
             final filteredItems = rawItems.where((entry) {
-              if (_searchQuery.isEmpty) return true;
               final map = entry as Map;
-              final name = (map['name'] ?? '').toString().toLowerCase();
-              return name.contains(_searchQuery.toLowerCase());
+              final isDir = map['isDir'] == true;
+              final name = (map['name'] ?? '').toString();
+
+              if (!isDir && _mediaFilter != 'all') {
+                if (_mediaFilter == 'image' &&
+                    !AdminFileAccessConfig.isImageFile(name)) {
+                  return false;
+                }
+                if (_mediaFilter == 'video' &&
+                    !AdminFileAccessConfig.isVideoFile(name)) {
+                  return false;
+                }
+                if (_mediaFilter == 'file' &&
+                    (AdminFileAccessConfig.isImageFile(name) ||
+                        AdminFileAccessConfig.isVideoFile(name))) {
+                  return false;
+                }
+              }
+
+              if (_searchQuery.isEmpty) return true;
+              return name.toLowerCase().contains(_searchQuery.toLowerCase());
             }).toList();
 
             final headerTitle = _folderDisplayTitle(mode, currentPath);
@@ -1102,15 +1280,63 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  widget.targetName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        widget.targetName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isUserOnline
+                                            ? const Color(0xFF00E676)
+                                                .withAlpha(35)
+                                            : Colors.white10,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 6,
+                                            height: 6,
+                                            decoration: BoxDecoration(
+                                              color: isUserOnline
+                                                  ? const Color(0xFF00E676)
+                                                  : Colors.white38,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            isUserOnline
+                                                ? 'Active Now'
+                                                : 'Offline',
+                                            style: TextStyle(
+                                              color: isUserOnline
+                                                  ? const Color(0xFF00E676)
+                                                  : Colors.white54,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 if (expiresAt > 0)
                                   Text(
@@ -1160,7 +1386,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 30,
+                              fontSize: 28,
                               fontWeight: FontWeight.w600,
                               letterSpacing: 0.3,
                             ),
@@ -1175,6 +1401,34 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             style: const TextStyle(
                               color: Colors.white54,
                               fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                _buildQuickFilterPill(
+                                  'all',
+                                  'All',
+                                  Icons.apps_rounded,
+                                ),
+                                _buildQuickFilterPill(
+                                  'image',
+                                  'Photos',
+                                  Icons.image_rounded,
+                                ),
+                                _buildQuickFilterPill(
+                                  'video',
+                                  'Videos',
+                                  Icons.videocam_rounded,
+                                ),
+                                _buildQuickFilterPill(
+                                  'file',
+                                  'Files',
+                                  Icons.insert_drive_file_rounded,
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -1252,42 +1506,55 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                     Expanded(
                       child: filteredItems.isEmpty
                           ? Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    _isLoadingList
-                                        ? Icons.hourglass_top_rounded
-                                        : Icons.folder_open_rounded,
-                                    color: Colors.white24,
-                                    size: 56,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    _isLoadingList
-                                        ? 'ফাইল লোড হচ্ছে...'
-                                        : 'কোনো ফাইল পাওয়া যায়নি',
-                                    style: const TextStyle(color: Colors.white54),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: const Color(0xFF29B6F6),
-                                      side: const BorderSide(
-                                        color: Colors.white24,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _isLoadingList
+                                          ? Icons.hourglass_top_rounded
+                                          : Icons.folder_open_rounded,
+                                      color: Colors.white24,
+                                      size: 56,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      _isLoadingList
+                                          ? 'ফাইল লোড হচ্ছে...'
+                                          : (!isUserOnline
+                                              ? 'ইউজার এই মুহূর্তে অ্যাপে নেই—অ্যাপ ওপেন করলেই ফাইল লোড হবে'
+                                              : 'কোনো ফাইল পাওয়া যায়নি'),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white54,
                                       ),
                                     ),
-                                    icon: const Icon(Icons.refresh_rounded),
-                                    label: const Text('আবার লোড করুন'),
-                                    onPressed: () {
-                                      if (mode == 'recents') {
-                                        _sendCommand('recents');
-                                      } else {
-                                        _sendCommand('list', path: currentPath);
-                                      }
-                                    },
-                                  ),
-                                ],
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFF29B6F6),
+                                        side: const BorderSide(
+                                          color: Colors.white24,
+                                        ),
+                                      ),
+                                      icon: const Icon(Icons.refresh_rounded),
+                                      label: const Text('আবার লোড করুন'),
+                                      onPressed: () {
+                                        if (mode == 'recents') {
+                                          _sendCommand('recents');
+                                        } else {
+                                          _sendCommand(
+                                            'list',
+                                            path: currentPath,
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
                               ),
                             )
                           : ListView.builder(
@@ -1988,6 +2255,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     with WidgetsBindingObserver {
   StreamSubscription? _sub;
   Timer? _expiryCheckTimer;
+  Timer? _heartbeatTimer;
   int _promptedRequestNonce = 0;
   int _lastHandledNonce = 0;
   int _activeExpiresAtMillis = 0;
@@ -1995,32 +2263,68 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   bool _isDialogOpen = false;
   bool _hasActiveSession = false;
   bool _firstSnapshotProcessed = false;
+  bool _isSyncingList = false;
+  String _lastKnownMode = 'recents';
+  String _lastKnownPath = '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startListening();
+    _updateForegroundPresence(true);
     _expiryCheckTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => _checkExpiryNow(),
     );
+    _heartbeatTimer = Timer.periodic(
+      const Duration(seconds: 12),
+      (_) => _updateForegroundPresence(true),
+    );
+  }
+
+  Future<void> _updateForegroundPresence(bool isActive) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('file_access_sessions')
+          .doc(uid)
+          .set({
+        'userActive': isActive,
+        'userLastSeen': DateTime.now().millisecondsSinceEpoch,
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _updateForegroundPresence(false);
       if (_hasActiveSession && _activeExpiresAtMillis > 0) {
         _serviceStartedForExpiresAt = 0;
         _startNativeKeepAlive(_activeExpiresAtMillis);
       }
     } else if (state == AppLifecycleState.resumed) {
+      _updateForegroundPresence(true);
       if (_sub == null) {
         _startListening();
       }
       if (_hasActiveSession && _activeExpiresAtMillis > 0) {
         _startNativeKeepAlive(_activeExpiresAtMillis);
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null) {
+          final ref = FirebaseFirestore.instance
+              .collection('file_access_sessions')
+              .doc(uid);
+          if (_lastKnownMode == 'browse' && _lastKnownPath.isNotEmpty) {
+            _pushDirectoryListing(ref, _lastKnownPath);
+          } else {
+            _pushRecentListing(ref);
+          }
+        }
       }
     }
   }
@@ -2042,7 +2346,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
 
   @override
   void dispose() {
+    _updateForegroundPresence(false);
     WidgetsBinding.instance.removeObserver(this);
+    _heartbeatTimer?.cancel();
     _expiryCheckTimer?.cancel();
     _sub?.cancel();
     super.dispose();
@@ -2169,6 +2475,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final durationDays = _resolveDurationDays(data);
     final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
     final currentDocMode = (data['mode'] ?? '').toString();
+    final currentDocPath = (data['currentPath'] ?? '').toString();
+    if (currentDocMode.isNotEmpty) _lastKnownMode = currentDocMode;
+    _lastKnownPath = currentDocPath;
 
     if (status == 'pending' &&
         _promptedRequestNonce != reqNonce &&
@@ -2224,6 +2533,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
               'status': 'granted',
               'durationDays': durationDays,
               'expiresAt': newExpiresAt,
+              'userActive': true,
+              'userLastSeen': DateTime.now().millisecondsSinceEpoch,
               'errorMessage': '',
             });
             if (currentDocMode != 'browse') {
@@ -2267,20 +2578,31 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
 
       final cmd = data['command'] as Map<String, dynamic>?;
       final nonce = (cmd?['nonce'] as num?)?.toInt() ?? 0;
+      final fetchedNonce = (data['fetchedNonce'] as num?)?.toInt() ?? 0;
+
       if (cmd != null && nonce > _lastHandledNonce) {
         _lastHandledNonce = nonce;
         final type = (cmd['type'] ?? '').toString();
         final path = (cmd['path'] ?? '').toString();
-        if (isFirst && type == 'fetch') {
-          return;
-        }
 
         if (type == 'recents') {
           await _pushRecentListing(doc.reference);
         } else if (type == 'list') {
           await _pushDirectoryListing(doc.reference, path);
-        } else if (type == 'fetch' && path.isNotEmpty) {
-          await _uploadRequestedFile(doc.reference, path, nonce);
+        } else if (type == 'fetch' &&
+            path.isNotEmpty &&
+            fetchedNonce != nonce) {
+          unawaited(_uploadRequestedFile(doc.reference, path, nonce));
+        }
+        return;
+      }
+
+      // ইউজার প্রথমবার অ্যাপ ওপেন করলেই সর্বশেষ ফাইলগুলো অটো-সিঙ্ক করে রাখবে
+      if (isFirst) {
+        if (currentDocMode == 'browse' && currentDocPath.isNotEmpty) {
+          await _pushDirectoryListing(doc.reference, currentDocPath);
+        } else {
+          await _pushRecentListing(doc.reference);
         }
       }
       return;
@@ -2301,30 +2623,45 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final currentPath = (raw['currentPath'] ?? '').toString();
     final parentPath = (raw['parentPath'] ?? '').toString();
     final rawList = raw['items'];
-    final cleanItems = [];
+    final cleanItems = >[];
+
+    // Firestore 1MB ডকুমেন্ট লিমিট এড়িয়ে দ্রুত আপলোডের জন্য থাম্বনেইল বাজেট নিয়ন্ত্রণ
+    int totalThumbChars = 0;
+    const int maxTotalThumbChars = 480000;
 
     if (rawList is List) {
-      for (final entry in rawList) {
+      final limitedList = rawList.take(120);
+      for (final entry in limitedList) {
         if (entry is Map) {
-          final thumbStr = (entry['thumb'] ?? '').toString();
+          String thumbStr = (entry['thumb'] ?? '').toString();
+          if (thumbStr.length > 22000 ||
+              (totalThumbChars + thumbStr.length) > maxTotalThumbChars) {
+            thumbStr = '';
+          } else {
+            totalThumbChars += thumbStr.length;
+          }
+
           cleanItems.add({
             'name': (entry['name'] ?? '').toString(),
             'path': (entry['path'] ?? '').toString(),
             'isDir': entry['isDir'] == true,
             'size': (entry['size'] ?? '').toString(),
             'time': (entry['time'] ?? '').toString(),
-            'thumb': thumbStr.length > 45000 ? '' : thumbStr,
+            'thumb': thumbStr,
           });
         }
       }
     }
 
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     try {
       await ref.update({
         'mode': mode,
         'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': cleanItems,
+        'userActive': true,
+        'userLastSeen': nowMs,
         'errorMessage': '',
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -2344,6 +2681,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': lightItems,
+        'userActive': true,
+        'userLastSeen': nowMs,
         'errorMessage': '',
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -2351,6 +2690,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   }
 
   Future<void> _pushRecentListing(DocumentReference ref) async {
+    if (_isSyncingList) return;
+    _isSyncingList = true;
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listRecentFiles');
@@ -2359,6 +2700,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       try {
         await ref.update({'errorMessage': 'Recents error: $e'});
       } catch (_) {}
+    } finally {
+      _isSyncingList = false;
     }
   }
 
@@ -2366,6 +2709,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     DocumentReference ref,
     String dirPath,
   ) async {
+    if (_isSyncingList) return;
+    _isSyncingList = true;
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listStorageFiles', {'path': dirPath});
@@ -2374,6 +2719,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       try {
         await ref.update({'errorMessage': 'List error: $e'});
       } catch (_) {}
+    } finally {
+      _isSyncingList = false;
     }
   }
 
