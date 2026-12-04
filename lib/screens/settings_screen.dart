@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:googleapis_auth/auth_io.dart';
 import 'package:universal_messenger/screens/admin_file_access.dart';
+import 'package:universal_messenger/theme/app_theme.dart';
 
 @pragma('vm:entry-point')
 Future<void> universalFcmBackgroundHandler(RemoteMessage message) async {
@@ -432,10 +433,10 @@ class ScheduledMessageService {
 
 class AppSettingsController {
   static const MethodChannel _nativeChannel = MethodChannel('com.universal.messenger/icon');
-  static const Color defaultPrimaryColor = Color(0xFF005CE6);
-  static const Color defaultChatBgColor = Color(0xFFECE5DD);
+  static const Color defaultPrimaryColor = Color(0xFF0057FF);
+  static const Color defaultChatBgColor = Color(0xFFF4F8FF);
 
-  static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.light);
+  static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
   static final ValueNotifier<Color> appThemeColor = ValueNotifier(defaultPrimaryColor);
   static final ValueNotifier<String?> appThemeImage = ValueNotifier(null);
   static final ValueNotifier<Color> chatThemeColor = ValueNotifier(defaultChatBgColor);
@@ -520,12 +521,47 @@ class AppSettingsController {
 
   static Widget buildAppIcon({double radius = 16}) => const SizedBox.shrink();
 
+  static String _themeModeToString(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.light:
+        return 'light';
+      case ThemeMode.dark:
+        return 'dark';
+      case ThemeMode.system:
+        return 'system';
+    }
+  }
+
+  static ThemeMode _stringToThemeMode(String? raw, {bool? legacyIsDark}) {
+    switch (raw) {
+      case 'light':
+        return ThemeMode.light;
+      case 'dark':
+        return ThemeMode.dark;
+      case 'system':
+        return ThemeMode.system;
+      default:
+        if (legacyIsDark != null) {
+          return legacyIsDark ? ThemeMode.dark : ThemeMode.light;
+        }
+        return ThemeMode.system;
+    }
+  }
+
+  static Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode.value = mode;
+    await save();
+  }
+
   static Future<void> load() async {
     try {
       final file = _settingsFile;
       if (!await file.exists()) return;
       final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      themeMode.value = (data['isDark'] == true) ? ThemeMode.dark : ThemeMode.light;
+      themeMode.value = _stringToThemeMode(
+        data['themeMode']?.toString(),
+        legacyIsDark: data['isDark'] as bool?,
+      );
       appThemeColor.value = defaultPrimaryColor;
       appThemeImage.value = null;
       if (data['chatThemeColor'] != null) chatThemeColor.value = Color(data['chatThemeColor']);
@@ -540,6 +576,7 @@ class AppSettingsController {
   static Future<void> save() async {
     try {
       await _settingsFile.writeAsString(jsonEncode({
+        'themeMode': _themeModeToString(themeMode.value),
         'isDark': themeMode.value == ThemeMode.dark,
         'appThemeColor': defaultPrimaryColor.value,
         'appThemeImage': null,
@@ -1060,6 +1097,60 @@ class NotificationAndPresenceService {
     });
   }
 
+  static Widget _buildProfilePhotoOverlay({
+    required String photoUrl,
+    required Widget fallback,
+  }) {
+    Widget? img;
+    if (photoUrl.startsWith('http')) {
+      img = Image.network(
+        photoUrl,
+        fit: BoxFit.cover,
+        cacheWidth: 240,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    } else if (photoUrl.startsWith('data:image')) {
+      try {
+        img = Image.memory(
+          base64Decode(photoUrl.split(',').last),
+          fit: BoxFit.cover,
+          cacheWidth: 240,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        );
+      } catch (_) {}
+    }
+
+    if (img == null) return fallback;
+
+    if (fallback is CircleAvatar) {
+      final double diameter = (fallback.radius ?? 22) * 2;
+      return SizedBox(
+        width: diameter,
+        height: diameter,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            fallback,
+            ClipOval(child: img),
+          ],
+        ),
+      );
+    }
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        fallback,
+        Positioned.fill(
+          child: Padding(
+            padding: const EdgeInsets.all(2.0),
+            child: ClipOval(child: img),
+          ),
+        ),
+      ],
+    );
+  }
+
   static Widget buildUserAvatarWithStatus({required String userId, required Widget avatar, double dotSize = 13, bool showOfflineTime = true}) {
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance.collection('users').doc(userId).snapshots(),
@@ -1067,19 +1158,19 @@ class NotificationAndPresenceService {
         final data = snapshot.data?.data() as Map<String, dynamic>?;
         final isActive = isUserActive(data);
         final shortAgo = showOfflineTime ? formatLastSeenShort(data) : '';
-        final photoUrl = (data?['photoUrl'] ?? data?['profilePic'] ?? '').toString().trim();
+        final photoUrl = (data?['photoUrl'] ??
+                data?['photoURL'] ??
+                data?['profilePic'] ??
+                data?['avatarUrl'] ??
+                '')
+            .toString()
+            .trim();
 
-        Widget effectiveAvatar = avatar;
-        if (photoUrl.isNotEmpty && avatar is CircleAvatar) {
-          final double diameter = (avatar.radius ?? 20) * 2;
-          if (photoUrl.startsWith('http')) {
-            effectiveAvatar = ClipOval(child: SizedBox(width: diameter, height: diameter, child: Image.network(photoUrl, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => avatar)));
-          } else if (photoUrl.startsWith('data:image')) {
-            try {
-              effectiveAvatar = ClipOval(child: SizedBox(width: diameter, height: diameter, child: Image.memory(base64Decode(photoUrl.split(',').last), fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => avatar)));
-            } catch (_) {}
-          }
-        }
+        final Widget effectiveAvatar = photoUrl.isNotEmpty
+            ? _buildProfilePhotoOverlay(photoUrl: photoUrl, fallback: avatar)
+            : avatar;
+
+        final palette = AppTheme.of(context);
 
         return Stack(
           clipBehavior: Clip.none,
@@ -1092,7 +1183,11 @@ class NotificationAndPresenceService {
                 child: Container(
                   width: dotSize,
                   height: dotSize,
-                  decoration: BoxDecoration(color: const Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2)),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF22C55E),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.cardBackground, width: 2),
+                  ),
                 ),
               )
             else if (shortAgo.isNotEmpty)
@@ -1101,8 +1196,19 @@ class NotificationAndPresenceService {
                 bottom: -2,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(color: const Color(0xFF0B172A), borderRadius: BorderRadius.circular(10), border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 1.5)),
-                  child: Text(shortAgo, style: const TextStyle(color: Color(0xFF66B8FF), fontSize: 9, fontWeight: FontWeight.bold)),
+                  decoration: BoxDecoration(
+                    color: palette.isDark ? const Color(0xFF0B172A) : const Color(0xFFE8F0FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: palette.cardBackground, width: 1.5),
+                  ),
+                  child: Text(
+                    shortAgo,
+                    style: TextStyle(
+                      color: palette.primaryBlue,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -1145,7 +1251,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final d = doc.data()!;
         setState(() {
           _displayName = (d['name'] ?? d['username'] ?? _displayName).toString();
-          _photoUrl = (d['photoUrl'] ?? d['profilePic'] ?? _photoUrl)?.toString();
+          _photoUrl = (d['photoUrl'] ?? d['photoURL'] ?? d['profilePic'] ?? _photoUrl)?.toString();
         });
       }
     } catch (_) {}
@@ -1301,14 +1407,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _openChatThemePicker() async {
     final colors = [
+      const Color(0xFFF4F8FF),
       const Color(0xFFECE5DD),
-      const Color(0xFF005CE6),
+      const Color(0xFF0057FF),
       const Color(0xFF0A192F),
       const Color(0xFF6A1B9A),
       const Color(0xFFE53935),
       const Color(0xFF2E7D32),
       const Color(0xFF263238),
-      const Color(0xFFFFF3E0),
     ];
 
     await showModalBottomSheet(
@@ -1342,7 +1448,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               width: double.infinity,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF005CE6),
+                  backgroundColor: const Color(0xFF0057FF),
                   foregroundColor: Colors.white,
                 ),
                 icon: const Icon(Icons.image),
@@ -1411,7 +1517,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildAppIconTile({required String type, required String label, required String currentType, required Widget preview, required VoidCallback onTap}) {
     final selected = currentType == type;
-    const activeBorder = Color(0xFF1A8CFF);
+    const activeBorder = Color(0xFF0057FF);
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -1451,19 +1557,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildStyledCard({
     required Widget child,
-    required Color cardFill,
-    required Color cardBorder,
-    required Color cardShadow,
+    required AppPalette palette,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: cardFill,
+        color: palette.cardBackground,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cardBorder, width: 1.2),
+        border: Border.all(color: palette.cardBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: cardShadow,
+            color: palette.isDark
+                ? const Color(0xFF0055FF).withAlpha(36)
+                : const Color(0xFF0057FF).withAlpha(18),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -1476,62 +1582,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _buildThemeModeOption({
+    required ThemeMode targetMode,
+    required ThemeMode currentMode,
+    required IconData icon,
+    required String label,
+    required AppPalette palette,
+  }) {
+    final selected = currentMode == targetMode;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () async {
+          await AppSettingsController.setThemeMode(targetMode);
+          if (mounted) {
+            final effectiveDark = targetMode == ThemeMode.dark ||
+                (targetMode == ThemeMode.system &&
+                    MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+            SystemChrome.setSystemUIOverlayStyle(AppTheme.overlayStyle(effectiveDark));
+          }
+          _showMsg('$label চালু হয়েছে');
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? palette.primaryBlue : palette.inputBackground,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? palette.primaryBlue : palette.cardBorder,
+              width: 1.2,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? Colors.white : palette.primaryBlue,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? Colors.white : palette.primaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: AppSettingsController.themeMode,
-      builder: (context, mode, _) {
-        final isDark = mode == ThemeMode.dark;
-        final bgTop = isDark ? const Color(0xFF030812) : const Color(0xFFDCEBFF);
-        final bgBottom = isDark ? const Color(0xFF061124) : const Color(0xFFF3F8FF);
-        final cardFill = isDark
-            ? const Color(0xFF0B172A).withAlpha(238)
-            : Colors.white.withAlpha(242);
-        final cardBorder =
-            isDark ? const Color(0xFF1D56B8) : const Color(0xFFB6D3FA);
-        final cardShadow = isDark
-            ? const Color(0xFF0055FF).withAlpha(42)
-            : const Color(0xFF1A6DFF).withAlpha(26);
-        final accentBlue =
-            isDark ? const Color(0xFF1A8CFF) : const Color(0xFF005CE6);
+      builder: (context, selectedMode, _) {
+        final palette = AppTheme.of(context);
+        final isDark = palette.isDark;
         final avatarProvider = _buildAvatarProvider(_photoUrl);
 
         return Scaffold(
-          backgroundColor: bgTop,
+          backgroundColor: palette.background,
           appBar: AppBar(
-            title: const Text(
+            title: Text(
               'Settings',
-              style: TextStyle(fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.white : palette.primaryText,
+              ),
             ),
-            foregroundColor: Colors.white,
-            backgroundColor: Colors.transparent,
+            foregroundColor: isDark ? Colors.white : palette.primaryBlue,
+            backgroundColor: isDark ? Colors.transparent : palette.appBar,
             elevation: 0,
-            flexibleSpace: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: isDark
-                      ? const [
+            systemOverlayStyle: AppTheme.overlayStyle(isDark),
+            bottom: isDark
+                ? null
+                : PreferredSize(
+                    preferredSize: const Size.fromHeight(1),
+                    child: Container(height: 1, color: palette.cardBorder),
+                  ),
+            flexibleSpace: isDark
+                ? Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
                           Color(0xFF001C55),
                           Color(0xFF0047B3),
                           Color(0xFF0077FF),
-                        ]
-                      : const [
-                          Color(0xFF0039A6),
-                          Color(0xFF0066FF),
-                          Color(0xFF3399FF),
                         ],
-                ),
-              ),
-            ),
+                      ),
+                    ),
+                  )
+                : null,
           ),
           body: Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [bgTop, bgBottom],
+                colors: [palette.background, palette.backgroundSecondary],
               ),
             ),
             child: Stack(
@@ -1540,47 +1699,149 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: const EdgeInsets.all(14),
                   children: [
                     _buildStyledCard(
-                      cardFill: cardFill,
-                      cardBorder: cardBorder,
-                      cardShadow: cardShadow,
+                      palette: palette,
                       child: ExpansionTile(
                         initiallyExpanded: false,
-                        iconColor: accentBlue,
-                        collapsedIconColor: accentBlue,
+                        iconColor: palette.primaryBlue,
+                        collapsedIconColor: palette.primaryBlue,
                         leading: CircleAvatar(
-                          backgroundColor: accentBlue,
+                          backgroundColor: palette.primaryBlue,
                           backgroundImage: avatarProvider,
                           child: avatarProvider == null
                               ? const Icon(Icons.person, color: Colors.white)
                               : null,
                         ),
-                        title: const Text('Account Info', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(_displayName),
+                        title: Text(
+                          'Account Info',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: palette.primaryText,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _displayName,
+                          style: TextStyle(color: palette.secondaryText),
+                        ),
                         children: [
-                          ListTile(leading: Icon(Icons.edit, color: accentBlue), title: const Text('Change name'), onTap: _changeNameDialog),
-                          ListTile(leading: Icon(Icons.photo_camera, color: accentBlue), title: const Text('Change photo'), onTap: _changeProfilePhoto),
-                          ListTile(leading: Icon(Icons.lock_reset, color: accentBlue), title: const Text('Change password'), onTap: _changePasswordDialog),
-                          ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: _logout),
+                          ListTile(
+                            leading: Icon(Icons.edit, color: palette.primaryBlue),
+                            title: Text('Change name', style: TextStyle(color: palette.primaryText)),
+                            onTap: _changeNameDialog,
+                          ),
+                          ListTile(
+                            leading: Icon(Icons.photo_camera, color: palette.primaryBlue),
+                            title: Text('Change photo', style: TextStyle(color: palette.primaryText)),
+                            onTap: _changeProfilePhoto,
+                          ),
+                          ListTile(
+                            leading: Icon(Icons.lock_reset, color: palette.primaryBlue),
+                            title: Text('Change password', style: TextStyle(color: palette.primaryText)),
+                            onTap: _changePasswordDialog,
+                          ),
+                          ListTile(
+                            leading: const Icon(Icons.logout, color: Colors.red),
+                            title: const Text('Log out', style: TextStyle(color: Colors.red)),
+                            onTap: _logout,
+                          ),
                         ],
                       ),
                     ),
                     _buildStyledCard(
-                      cardFill: cardFill,
-                      cardBorder: cardBorder,
-                      cardShadow: cardShadow,
+                      palette: palette,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                                  color: palette.primaryBlue,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'App Theme Mode',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: palette.primaryText,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        selectedMode == ThemeMode.system
+                                            ? 'System Default Active'
+                                            : (selectedMode == ThemeMode.dark
+                                                ? 'Dark Mode Active'
+                                                : 'Light Mode Active'),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: palette.secondaryText,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                _buildThemeModeOption(
+                                  targetMode: ThemeMode.light,
+                                  currentMode: selectedMode,
+                                  icon: Icons.light_mode_rounded,
+                                  label: 'Light Mode',
+                                  palette: palette,
+                                ),
+                                const SizedBox(width: 8),
+                                _buildThemeModeOption(
+                                  targetMode: ThemeMode.dark,
+                                  currentMode: selectedMode,
+                                  icon: Icons.dark_mode_rounded,
+                                  label: 'Dark Mode',
+                                  palette: palette,
+                                ),
+                                const SizedBox(width: 8),
+                                _buildThemeModeOption(
+                                  targetMode: ThemeMode.system,
+                                  currentMode: selectedMode,
+                                  icon: Icons.brightness_auto_rounded,
+                                  label: 'System Default',
+                                  palette: palette,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    _buildStyledCard(
+                      palette: palette,
                       child: ExpansionTile(
-                        iconColor: accentBlue,
-                        collapsedIconColor: accentBlue,
-                        leading: Icon(Icons.color_lens, color: accentBlue),
-                        title: const Text('Change Theme', style: TextStyle(fontWeight: FontWeight.bold)),
+                        iconColor: palette.primaryBlue,
+                        collapsedIconColor: palette.primaryBlue,
+                        leading: Icon(Icons.color_lens, color: palette.primaryBlue),
+                        title: Text(
+                          'Change Theme',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: palette.primaryText,
+                          ),
+                        ),
                         children: [
                           ListTile(
-                            leading: Icon(Icons.chat_bubble_outline, color: accentBlue),
-                            title: const Text('Chat Theme'),
+                            leading: Icon(Icons.chat_bubble_outline, color: palette.primaryBlue),
+                            title: Text('Chat Theme', style: TextStyle(color: palette.primaryText)),
                             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                               ValueListenableBuilder<Color>(valueListenable: AppSettingsController.chatThemeColor, builder: (_, c, __) => CircleAvatar(radius: 10, backgroundColor: c)),
                               const SizedBox(width: 6),
-                              Icon(Icons.chevron_right, color: accentBlue),
+                              Icon(Icons.chevron_right, color: palette.primaryBlue),
                             ]),
                             onTap: _openChatThemePicker,
                           ),
@@ -1588,39 +1849,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     _buildStyledCard(
-                      cardFill: cardFill,
-                      cardBorder: cardBorder,
-                      cardShadow: cardShadow,
-                      child: ListTile(
-                        leading: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: accentBlue),
-                        title: const Text('Day or Dark Mode', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(isDark ? 'Dark Mode Active' : 'Day Mode Active'),
-                        trailing: Switch(
-                          activeColor: accentBlue,
-                          value: isDark,
-                          onChanged: (val) {
-                            AppSettingsController.themeMode.value = val ? ThemeMode.dark : ThemeMode.light;
-                            AppSettingsController.save();
-                          },
-                        ),
-                        onTap: () {
-                          AppSettingsController.themeMode.value = isDark ? ThemeMode.light : ThemeMode.dark;
-                          AppSettingsController.save();
-                        },
-                      ),
-                    ),
-                    _buildStyledCard(
-                      cardFill: cardFill,
-                      cardBorder: cardBorder,
-                      cardShadow: cardShadow,
+                      palette: palette,
                       child: ValueListenableBuilder<bool>(
                         valueListenable: AppSettingsController.batteryOptimization,
                         builder: (context, isBatteryOpt, _) {
                           return SwitchListTile(
-                            activeColor: accentBlue,
-                            secondary: Icon(isBatteryOpt ? Icons.battery_saver : Icons.battery_std, color: accentBlue),
-                            title: const Text('Battery Optimization', style: TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Text(isBatteryOpt ? 'Active: Low power mode & smart background sync' : 'Off: Full background speed mode'),
+                            activeColor: palette.primaryBlue,
+                            secondary: Icon(isBatteryOpt ? Icons.battery_saver : Icons.battery_std, color: palette.primaryBlue),
+                            title: Text(
+                              'Battery Optimization',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: palette.primaryText,
+                              ),
+                            ),
+                            subtitle: Text(
+                              isBatteryOpt
+                                  ? 'Active: Low power mode & smart background sync'
+                                  : 'Off: Full background speed mode',
+                              style: TextStyle(color: palette.secondaryText),
+                            ),
                             value: isBatteryOpt,
                             onChanged: (val) async {
                               AppSettingsController.batteryOptimization.value = val;
@@ -1633,22 +1881,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     _buildStyledCard(
-                      cardFill: cardFill,
-                      cardBorder: cardBorder,
-                      cardShadow: cardShadow,
+                      palette: palette,
                       child: ValueListenableBuilder<bool>(
                         valueListenable: AppSettingsController.notificationsEnabled,
                         builder: (context, isNotifOn, _) {
                           return SwitchListTile(
-                            activeColor: accentBlue,
-                            secondary: Icon(isNotifOn ? Icons.notifications_active : Icons.notifications_off, color: accentBlue),
-                            title: const Text('Notification', style: TextStyle(fontWeight: FontWeight.bold)),
+                            activeColor: palette.primaryBlue,
+                            secondary: Icon(isNotifOn ? Icons.notifications_active : Icons.notifications_off, color: palette.primaryBlue),
+                            title: Text(
+                              'Notification',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: palette.primaryText,
+                              ),
+                            ),
                             subtitle: Text(
                               isNotifOn
                                   ? (FcmPushService.isConfigured
                                       ? 'Active: Lock-screen, status bar, sound & killed-app push ON'
                                       : 'Active: Add FCM_SERVICE_ACCOUNT in GitHub Secrets for killed-app push')
                                   : 'Off: All notifications & sounds muted',
+                              style: TextStyle(color: palette.secondaryText),
                             ),
                             value: isNotifOn,
                             onChanged: (val) async {
@@ -1673,17 +1926,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     _buildStyledCard(
-                      cardFill: cardFill,
-                      cardBorder: cardBorder,
-                      cardShadow: cardShadow,
+                      palette: palette,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('App Icon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: accentBlue)),
+                            Text('App Icon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: palette.primaryBlue)),
                             const SizedBox(height: 4),
-                            Text('ফোনের হোম স্ক্রিনের অ্যাপ লোগো ও নাম পরিবর্তন করুন', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                            Text('ফোনের হোম স্ক্রিনের অ্যাপ লোগো ও নাম পরিবর্তন করুন', style: TextStyle(fontSize: 12, color: palette.secondaryText)),
                             const SizedBox(height: 14),
                             ValueListenableBuilder<String>(
                               valueListenable: AppSettingsController.iconType,
@@ -1700,7 +1951,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         preview: Container(
                                           decoration: const BoxDecoration(
                                             gradient: LinearGradient(
-                                              colors: [Color(0xFF1E90FF), Color(0xFF0044CC)],
+                                              colors: [Color(0xFF1E90FF), Color(0xFF0057FF)],
                                               begin: Alignment.topLeft,
                                               end: Alignment.bottomRight,
                                             ),
@@ -1810,7 +2061,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 1.1,
-                              color: isDark ? Colors.white54 : const Color(0xFF3B5998),
+                              color: isDark ? Colors.white54 : palette.secondaryText,
                             ),
                           ),
                         ),
