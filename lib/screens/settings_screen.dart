@@ -616,7 +616,6 @@ class NotificationAndPresenceService {
           ? 'Screen sharing active'
           : (isVideo ? 'Video call in progress' : 'Voice call in progress');
       final body = '$otherName • Tap to return to call';
-      // Uses silent ongoing_call_ch_v1 channel so ringtone NEVER plays during call
       await _notifications.show(
         ongoingCallNotificationId,
         title,
@@ -652,7 +651,6 @@ class NotificationAndPresenceService {
       }
       if (type != 'call') return;
 
-      // Immediately stop ringtone and dismiss incoming call banner on ANY tap/action
       stopNativeCallRingtone();
       clearCallNotifications();
 
@@ -872,7 +870,6 @@ class NotificationAndPresenceService {
     if (!isInActiveCall) {
       clearCallNotifications();
     } else {
-      // Only cancel the incoming ringing notification, keep ongoing call banner
       _notifications.cancel(incomingCallNotificationId, tag: incomingCallNotificationTag).catchError((_) {});
       _notifications.cancel(incomingCallNotificationId).catchError((_) {});
     }
@@ -939,10 +936,8 @@ class NotificationAndPresenceService {
         HapticFeedback.heavyImpact();
 
         if (isAppInForeground) {
-          // App is open: play native ringtone only (prevents double ringtone)
           await playNativeCallRingtone();
         } else {
-          // App is in background: show Messenger-style heads-up banner with Decline / Answer
           await _notifications.show(
             incomingCallNotificationId,
             callerName,
@@ -1501,16 +1496,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             const Icon(Icons.chevron_right),
                           ]),
                           onTap: () => _openThemePicker(isChatTheme: true),
-                        ),
-                        ListTile(
-                          leading: const Icon(Icons.wallpaper),
-                          title: const Text('App Theme'),
-                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                            CircleAvatar(radius: 10, backgroundColor: themeColor),
-                            const SizedBox(width: 6),
-                            const Icon(Icons.chevron_right),
-                          ]),
-                          onTap: () => _openThemePicker(isChatTheme: false),
                         ),
                       ],
                     ),
