@@ -9,6 +9,7 @@ import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:crypto/crypto.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
+import 'package:universal_messenger/theme/app_theme.dart';
 
 class CallCleanupCoordinator {
   static const MethodChannel _nativeChannel =
@@ -619,21 +620,52 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     super.dispose();
   }
 
-  Widget _buildCallerAvatar() {
+  Widget _buildCallerAvatar(AppPalette palette) {
     final initial = widget.callerName.isNotEmpty
         ? widget.callerName[0].toUpperCase()
         : 'U';
 
-    if (widget.callerId.isEmpty) {
-      return CircleAvatar(
-        radius: 62,
-        backgroundColor: Colors.white24,
+    Widget fallbackAvatar() {
+      return Container(
+        width: 124,
+        height: 124,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: palette.isDark
+                ? const [Color(0xFF1E90FF), Color(0xFF0039A6)]
+                : [const Color(0xFF2B7FFF), palette.primaryBlue],
+          ),
+          border: Border.all(
+            color: palette.isDark
+                ? const Color(0xFF66B8FF)
+                : const Color(0xFFB6D3FA),
+            width: 2.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: palette.primaryBlue.withAlpha(palette.isDark ? 95 : 55),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
         child: Text(
           initial,
           style: const TextStyle(
-              fontSize: 46, color: Colors.white, fontWeight: FontWeight.bold),
+            fontSize: 48,
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       );
+    }
+
+    if (widget.callerId.isEmpty) {
+      return fallbackAvatar();
     }
 
     return StreamBuilder<DocumentSnapshot>(
@@ -655,19 +687,29 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
           } catch (_) {}
         }
 
-        return CircleAvatar(
-          radius: 62,
-          backgroundColor: Colors.white24,
-          backgroundImage: img,
-          child: img == null
-              ? Text(
-                  initial,
-                  style: const TextStyle(
-                      fontSize: 46,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold),
-                )
-              : null,
+        if (img == null) return fallbackAvatar();
+
+        return Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: palette.primaryBlue.withAlpha(140),
+              width: 2.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: palette.primaryBlue.withAlpha(palette.isDark ? 90 : 50),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: CircleAvatar(
+            radius: 60,
+            backgroundColor: palette.cardBackground,
+            backgroundImage: img,
+          ),
         );
       },
     );
@@ -675,182 +717,212 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.of(context);
+    final isDark = palette.isDark;
+    final doodleColor = isDark
+        ? Colors.white.withOpacity(0.035)
+        : palette.primaryBlue.withOpacity(0.06);
+
     return PopScope(
       canPop: false,
-      child: Scaffold(
-        backgroundColor: const Color(0xFF0B141A),
-        body: Stack(
-          children: [
-            const SizedBox.expand(
-              child: CustomPaint(painter: _WhatsAppDoodlePainter()),
-            ),
-            SafeArea(
-              child: Column(
-                children: [
-                  const SizedBox(height: 22),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        widget.isVideoCall
-                            ? Icons.videocam_rounded
-                            : Icons.call_rounded,
-                        color: Colors.white70,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        widget.isVideoCall
-                            ? 'Universal Messenger Video Call'
-                            : 'Universal Messenger Voice Call',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 13,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(flex: 2),
-                  AnimatedBuilder(
-                    animation: _pulseCtrl,
-                    builder: (_, child) {
-                      final scale = 1.0 + (_pulseCtrl.value * 0.14);
-                      final alpha = 0.28 - (_pulseCtrl.value * 0.2);
-                      return Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Transform.scale(
-                            scale: scale,
-                            child: Container(
-                              width: 152,
-                              height: 152,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color:
-                                    const Color(0xFF25D366).withOpacity(alpha),
-                              ),
-                            ),
-                          ),
-                          child!,
-                        ],
-                      );
-                    },
-                    child: _buildCallerAvatar(),
-                  ),
-                  const SizedBox(height: 24),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Text(
-                      widget.callerName,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.isVideoCall
-                        ? 'Incoming video call...'
-                        : 'Incoming voice call...',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const Spacer(flex: 3),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 42),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GestureDetector(
-                              onTap: _declineCall,
-                              child: Container(
-                                width: 72,
-                                height: 72,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFE51C44),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black38,
-                                      blurRadius: 12,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.call_end_rounded,
-                                  color: Colors.white,
-                                  size: 34,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Decline',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500),
-                            ),
-                          ],
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GestureDetector(
-                              onTap: _acceptCall,
-                              child: Container(
-                                width: 72,
-                                height: 72,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF25D366),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black38,
-                                      blurRadius: 12,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: Icon(
-                                  widget.isVideoCall
-                                      ? Icons.videocam_rounded
-                                      : Icons.call_rounded,
-                                  color: Colors.white,
-                                  size: 34,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Accept',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500),
-                            ),
-                          ],
-                        ),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayStyle(isDark),
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        palette.background,
+                        palette.backgroundSecondary,
                       ],
                     ),
                   ),
-                  const SizedBox(height: 44),
-                ],
+                ),
               ),
-            ),
-          ],
+              SizedBox.expand(
+                child: CustomPaint(
+                  painter: _WhatsAppDoodlePainter(color: doodleColor),
+                ),
+              ),
+              SafeArea(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 22),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          widget.isVideoCall
+                              ? Icons.videocam_rounded
+                              : Icons.call_rounded,
+                          color: isDark ? Colors.white70 : palette.primaryBlue,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          widget.isVideoCall
+                              ? 'Universal Messenger Video Call'
+                              : 'Universal Messenger Voice Call',
+                          style: TextStyle(
+                            color: palette.secondaryText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(flex: 2),
+                    AnimatedBuilder(
+                      animation: _pulseCtrl,
+                      builder: (_, child) {
+                        final scale = 1.0 + (_pulseCtrl.value * 0.14);
+                        final alpha = 0.28 - (_pulseCtrl.value * 0.2);
+                        return Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Transform.scale(
+                              scale: scale,
+                              child: Container(
+                                width: 152,
+                                height: 152,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: (isDark
+                                          ? const Color(0xFF25D366)
+                                          : palette.primaryBlue)
+                                      .withOpacity(alpha),
+                                ),
+                              ),
+                            ),
+                            child!,
+                          ],
+                        );
+                      },
+                      child: _buildCallerAvatar(palette),
+                    ),
+                    const SizedBox(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(
+                        widget.callerName,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.primaryText,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.isVideoCall
+                          ? 'Incoming video call...'
+                          : 'Incoming voice call...',
+                      style: TextStyle(
+                        color: palette.secondaryText,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const Spacer(flex: 3),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 42),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: _declineCall,
+                                child: Container(
+                                  width: 72,
+                                  height: 72,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFE51C44),
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black26,
+                                        blurRadius: 12,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Icon(
+                                    Icons.call_end_rounded,
+                                    color: Colors.white,
+                                    size: 34,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'Decline',
+                                style: TextStyle(
+                                  color: palette.primaryText,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: _acceptCall,
+                                child: Container(
+                                  width: 72,
+                                  height: 72,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF25D366),
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black26,
+                                        blurRadius: 12,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    widget.isVideoCall
+                                        ? Icons.videocam_rounded
+                                        : Icons.call_rounded,
+                                    color: Colors.white,
+                                    size: 34,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'Accept',
+                                style: TextStyle(
+                                  color: palette.primaryText,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 44),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1841,15 +1913,39 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildCenterAvatar() {
+  Widget _buildCenterAvatar(AppPalette palette) {
     final displayName = widget.otherUserName ?? 'User';
     final initial =
         displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U';
 
     Widget avatarFallback() {
-      return CircleAvatar(
-        radius: 74,
-        backgroundColor: const Color(0xFF008069),
+      return Container(
+        width: 148,
+        height: 148,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: palette.isDark
+                ? const [Color(0xFF1E90FF), Color(0xFF0039A6)]
+                : [const Color(0xFF2B7FFF), palette.primaryBlue],
+          ),
+          border: Border.all(
+            color: palette.isDark
+                ? const Color(0xFF66B8FF)
+                : const Color(0xFFB6D3FA),
+            width: 2.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: palette.primaryBlue.withAlpha(palette.isDark ? 95 : 55),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
         child: Text(
           initial,
           style: const TextStyle(
@@ -1885,18 +1981,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white24, width: 2.5),
-            boxShadow: const [
+            border: Border.all(
+              color: palette.primaryBlue.withAlpha(140),
+              width: 2.5,
+            ),
+            boxShadow: [
               BoxShadow(
-                color: Colors.black45,
+                color: palette.primaryBlue.withAlpha(palette.isDark ? 90 : 50),
                 blurRadius: 18,
-                offset: Offset(0, 6),
+                offset: const Offset(0, 6),
               ),
             ],
           ),
           child: CircleAvatar(
             radius: 72,
-            backgroundColor: const Color(0xFF1F2C34),
+            backgroundColor: palette.cardBackground,
             backgroundImage: img,
           ),
         );
@@ -1907,9 +2006,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   Widget _buildWhatsAppPillButton({
     required IconData icon,
     required VoidCallback onTap,
+    required AppPalette palette,
+    required bool isVideoMode,
     bool isActive = false,
     bool isDestructive = false,
   }) {
+    final useDarkChrome = palette.isDark || isVideoMode;
     final Color bgColor;
     final Color iconColor;
 
@@ -1917,11 +2019,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       bgColor = const Color(0xFFE51C44);
       iconColor = Colors.white;
     } else if (isActive) {
-      bgColor = Colors.white;
-      iconColor = const Color(0xFF111B21);
+      bgColor = useDarkChrome ? Colors.white : palette.primaryBlue;
+      iconColor = useDarkChrome ? const Color(0xFF111B21) : Colors.white;
     } else {
-      bgColor = const Color(0xFF323A3F);
-      iconColor = Colors.white;
+      bgColor =
+          useDarkChrome ? const Color(0xFF323A3F) : palette.inputBackground;
+      iconColor = useDarkChrome ? Colors.white : palette.primaryText;
     }
 
     return Material(
@@ -1939,8 +2042,20 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildWhatsAppTopBar() {
+  Widget _buildWhatsAppTopBar(AppPalette palette, bool isVideoMode) {
     final displayName = widget.otherUserName ?? 'User';
+    final useDarkChrome = palette.isDark || isVideoMode;
+
+    final topBtnBg = useDarkChrome
+        ? const Color(0xFF222C32).withOpacity(0.88)
+        : palette.cardBackground.withOpacity(0.95);
+    final topBtnIcon = useDarkChrome ? Colors.white : palette.primaryText;
+    final titleColor = useDarkChrome ? Colors.white : palette.primaryText;
+    final subtitleColor =
+        useDarkChrome ? Colors.white70 : palette.secondaryText;
+    final titleShadows = useDarkChrome
+        ? const [Shadow(color: Colors.black54, blurRadius: 6)]
+        : null;
 
     return SafeArea(
       bottom: false,
@@ -1952,17 +2067,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Material(
-                color: const Color(0xFF222C32).withOpacity(0.88),
-                shape: const CircleBorder(),
+                color: topBtnBg,
+                shape: CircleBorder(
+                  side: useDarkChrome
+                      ? BorderSide.none
+                      : BorderSide(color: palette.cardBorder, width: 1.0),
+                ),
                 child: InkWell(
                   onTap: _enterPipOrMinimize,
                   customBorder: const CircleBorder(),
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 44,
                     height: 44,
                     child: Icon(
                       Icons.close_fullscreen_rounded,
-                      color: Colors.white,
+                      color: topBtnIcon,
                       size: 21,
                     ),
                   ),
@@ -1976,25 +2095,23 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                       displayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: titleColor,
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
                         decoration: TextDecoration.none,
-                        shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                        shadows: titleShadows,
                       ),
                     ),
                     const SizedBox(height: 3),
                     if (!_isConnected)
-                      const Text(
+                      Text(
                         'Ringing...',
                         style: TextStyle(
-                          color: Colors.white70,
+                          color: subtitleColor,
                           fontSize: 14,
                           decoration: TextDecoration.none,
-                          shadows: [
-                            Shadow(color: Colors.black54, blurRadius: 6)
-                          ],
+                          shadows: titleShadows,
                         ),
                       )
                     else
@@ -2002,14 +2119,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                         valueListenable: _elapsedSecondsNotifier,
                         builder: (_, secs, __) => Text(
                           CallLogHelper.formatDuration(secs),
-                          style: const TextStyle(
-                            color: Colors.white70,
+                          style: TextStyle(
+                            color: subtitleColor,
                             fontSize: 14,
                             fontWeight: FontWeight.w500,
                             decoration: TextDecoration.none,
-                            shadows: [
-                              Shadow(color: Colors.black54, blurRadius: 6)
-                            ],
+                            shadows: titleShadows,
                           ),
                         ),
                       ),
@@ -2031,10 +2146,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                       ),
                     ] else if (_isConnected && !_agoraJoined) ...[
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Connecting media...',
                         style: TextStyle(
-                          color: Colors.amberAccent,
+                          color: useDarkChrome
+                              ? Colors.amberAccent
+                              : Colors.orange.shade800,
                           fontSize: 11,
                           decoration: TextDecoration.none,
                         ),
@@ -2045,17 +2162,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
               ),
               if (_isCameraOn)
                 Material(
-                  color: const Color(0xFF222C32).withOpacity(0.88),
-                  shape: const CircleBorder(),
+                  color: topBtnBg,
+                  shape: CircleBorder(
+                    side: useDarkChrome
+                        ? BorderSide.none
+                        : BorderSide(color: palette.cardBorder, width: 1.0),
+                  ),
                   child: InkWell(
                     onTap: _flipCamera,
                     customBorder: const CircleBorder(),
-                    child: const SizedBox(
+                    child: SizedBox(
                       width: 44,
                       height: 44,
                       child: Icon(
                         Icons.cameraswitch_rounded,
-                        color: Colors.white,
+                        color: topBtnIcon,
                         size: 21,
                       ),
                     ),
@@ -2070,7 +2191,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildWhatsAppControlCard() {
+  Widget _buildWhatsAppControlCard(AppPalette palette, bool isVideoMode) {
+    final useDarkChrome = palette.isDark || isVideoMode;
     return SafeArea(
       top: false,
       child: Material(
@@ -2079,13 +2201,20 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF1C2327).withOpacity(0.92),
+            color: useDarkChrome
+                ? const Color(0xFF1C2327).withOpacity(0.92)
+                : palette.cardBackground.withOpacity(0.96),
             borderRadius: BorderRadius.circular(42),
-            boxShadow: const [
+            border: useDarkChrome
+                ? null
+                : Border.all(color: palette.cardBorder, width: 1.2),
+            boxShadow: [
               BoxShadow(
-                color: Colors.black45,
+                color: useDarkChrome
+                    ? Colors.black45
+                    : palette.primaryBlue.withAlpha(32),
                 blurRadius: 16,
-                offset: Offset(0, 6),
+                offset: const Offset(0, 6),
               ),
             ],
           ),
@@ -2096,6 +2225,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 icon: _isSpeakerOn
                     ? Icons.volume_up_rounded
                     : Icons.volume_down_rounded,
+                palette: palette,
+                isVideoMode: isVideoMode,
                 isActive: _isSpeakerOn,
                 onTap: _toggleSpeaker,
               ),
@@ -2103,11 +2234,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 icon: _isCameraOn
                     ? Icons.videocam_rounded
                     : Icons.videocam_off_rounded,
+                palette: palette,
+                isVideoMode: isVideoMode,
                 isActive: _isCameraOn,
                 onTap: _toggleCamera,
               ),
               _buildWhatsAppPillButton(
                 icon: _isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                palette: palette,
+                isVideoMode: isVideoMode,
                 isActive: _isMuted,
                 onTap: _toggleMute,
               ),
@@ -2115,11 +2250,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 icon: _isScreenSharing
                     ? Icons.stop_screen_share_rounded
                     : Icons.screen_share_rounded,
+                palette: palette,
+                isVideoMode: isVideoMode,
                 isActive: _isScreenSharing,
                 onTap: _toggleScreenSharing,
               ),
               _buildWhatsAppPillButton(
                 icon: Icons.call_end_rounded,
+                palette: palette,
+                isVideoMode: isVideoMode,
                 isDestructive: true,
                 onTap: _hangUpNow,
               ),
@@ -2130,9 +2269,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildMessengerScreenSharingOverlay() {
+  Widget _buildMessengerScreenSharingOverlay(AppPalette palette) {
+    final isDark = palette.isDark;
+    final accentColor = isDark ? const Color(0xFF25D366) : palette.primaryBlue;
+
     return Material(
-      color: const Color(0xFF0B141A),
+      color: palette.background,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -2143,30 +2285,30 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 width: 92,
                 height: 92,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF25D366).withOpacity(0.16),
+                  color: accentColor.withOpacity(0.15),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.present_to_all_rounded,
-                  color: Color(0xFF25D366),
+                  color: accentColor,
                   size: 46,
                 ),
               ),
               const SizedBox(height: 22),
-              const Text(
+              Text(
                 'You\'re sharing your screen',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: palette.primaryText,
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Everyone in this call can see your screen.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70, fontSize: 14),
+                style: TextStyle(color: palette.secondaryText, fontSize: 14),
               ),
               const SizedBox(height: 28),
               SizedBox(
@@ -2174,7 +2316,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                 height: 48,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF00A884),
+                    backgroundColor:
+                        isDark ? const Color(0xFF00A884) : palette.primaryBlue,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(24),
@@ -2227,12 +2370,20 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppTheme.of(context);
+    final isDark = palette.isDark;
     final screenSize = MediaQuery.sizeOf(context);
     final isPipMode = screenSize.width < 280 || screenSize.height < 360;
     final showControls = !isPipMode && _controlsShown;
 
+    final hasLiveVideo =
+        !_showVoiceAvatarOverlay && (_hasRemoteVideo || _isCameraOn);
     final showLocalAsMain =
         (_swapViews && _isCameraOn) || (!_hasRemoteVideo && _isCameraOn);
+
+    final doodleColor = isDark
+        ? Colors.white.withOpacity(0.035)
+        : palette.primaryBlue.withOpacity(0.06);
 
     return PopScope(
       canPop: _allowPop,
@@ -2241,138 +2392,166 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           _enterPipOrMinimize();
         }
       },
-      child: Scaffold(
-        backgroundColor: const Color(0xFF0B141A),
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (!_showVoiceAvatarOverlay)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: isPipMode ? null : _toggleControlsVisibility,
-                  child: Container(
-                    color: Colors.black,
-                    child: (_hasRemoteVideo || _isCameraOn)
-                        ? (showLocalAsMain
-                            ? _buildLocalVideoView()
-                            : _buildRemoteVideoView())
-                        : Center(
-                            child: Transform.scale(
-                              scale: isPipMode ? 0.55 : 1.0,
-                              child: _buildCenterAvatar(),
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-            if (_showVoiceAvatarOverlay)
-              Positioned.fill(
-                child: Container(
-                  color: const Color(0xFF0B141A),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const CustomPaint(painter: _WhatsAppDoodlePainter()),
-                      Center(
-                        child: Padding(
-                          padding: EdgeInsets.only(bottom: isPipMode ? 0 : 110),
-                          child: isPipMode
-                              ? Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Transform.scale(
-                                      scale: 0.45,
-                                      child: _buildCenterAvatar(),
-                                    ),
-                                    Text(
-                                      widget.otherUserName ?? 'Call',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : _buildCenterAvatar(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (!isPipMode &&
-                _isCameraOn &&
-                _hasRemoteVideo &&
-                !_isScreenSharing)
-              Positioned(
-                right: 16,
-                bottom: showControls ? 112 : 28,
-                child: GestureDetector(
-                  onTap: () => setState(() => _swapViews = !_swapViews),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: hasLiveVideo
+            ? SystemUiOverlayStyle.light
+            : AppTheme.overlayStyle(isDark),
+        child: Scaffold(
+          backgroundColor: hasLiveVideo ? Colors.black : palette.background,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (!_showVoiceAvatarOverlay)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: isPipMode ? null : _toggleControlsVisibility,
                     child: Container(
-                      width: 112,
-                      height: 164,
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        border: Border.all(color: Colors.white38, width: 1.5),
-                        borderRadius: BorderRadius.circular(14),
+                      decoration: hasLiveVideo
+                          ? const BoxDecoration(color: Colors.black)
+                          : BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  palette.background,
+                                  palette.backgroundSecondary,
+                                ],
+                              ),
+                            ),
+                      child: hasLiveVideo
+                          ? (showLocalAsMain
+                              ? _buildLocalVideoView()
+                              : _buildRemoteVideoView())
+                          : Center(
+                              child: Transform.scale(
+                                scale: isPipMode ? 0.55 : 1.0,
+                                child: _buildCenterAvatar(palette),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              if (_showVoiceAvatarOverlay)
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          palette.background,
+                          palette.backgroundSecondary,
+                        ],
                       ),
-                      child: showLocalAsMain
-                          ? _buildRemoteVideoView()
-                          : _buildLocalVideoView(),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CustomPaint(
+                          painter: _WhatsAppDoodlePainter(color: doodleColor),
+                        ),
+                        Center(
+                          child: Padding(
+                            padding:
+                                EdgeInsets.only(bottom: isPipMode ? 0 : 110),
+                            child: isPipMode
+                                ? Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Transform.scale(
+                                        scale: 0.45,
+                                        child: _buildCenterAvatar(palette),
+                                      ),
+                                      Text(
+                                        widget.otherUserName ?? 'Call',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.primaryText,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : _buildCenterAvatar(palette),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-            if (!isPipMode)
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: AnimatedSlide(
-                  offset: showControls ? Offset.zero : const Offset(0, -1.2),
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeInOut,
-                  child: AnimatedOpacity(
-                    opacity: showControls ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 180),
-                    child: IgnorePointer(
-                      ignoring: !showControls,
-                      child: _buildWhatsAppTopBar(),
+              if (!isPipMode &&
+                  _isCameraOn &&
+                  _hasRemoteVideo &&
+                  !_isScreenSharing)
+                Positioned(
+                  right: 16,
+                  bottom: showControls ? 112 : 28,
+                  child: GestureDetector(
+                    onTap: () => setState(() => _swapViews = !_swapViews),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: 112,
+                        height: 164,
+                        decoration: BoxDecoration(
+                          color: Colors.black,
+                          border: Border.all(color: Colors.white38, width: 1.5),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: showLocalAsMain
+                            ? _buildRemoteVideoView()
+                            : _buildLocalVideoView(),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            if (!isPipMode)
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: AnimatedSlide(
-                  offset: showControls ? Offset.zero : const Offset(0, 1.3),
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeInOut,
-                  child: AnimatedOpacity(
-                    opacity: showControls ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 180),
-                    child: IgnorePointer(
-                      ignoring: !showControls,
-                      child: _buildWhatsAppControlCard(),
+              if (!isPipMode)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedSlide(
+                    offset: showControls ? Offset.zero : const Offset(0, -1.2),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOut,
+                    child: AnimatedOpacity(
+                      opacity: showControls ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: IgnorePointer(
+                        ignoring: !showControls,
+                        child: _buildWhatsAppTopBar(palette, hasLiveVideo),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            if (_isScreenSharing)
-              Positioned.fill(
-                child: _buildMessengerScreenSharingOverlay(),
-              ),
-          ],
+              if (!isPipMode)
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedSlide(
+                    offset: showControls ? Offset.zero : const Offset(0, 1.3),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOut,
+                    child: AnimatedOpacity(
+                      opacity: showControls ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: IgnorePointer(
+                        ignoring: !showControls,
+                        child: _buildWhatsAppControlCard(palette, hasLiveVideo),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_isScreenSharing)
+                Positioned.fill(
+                  child: _buildMessengerScreenSharingOverlay(palette),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -2380,12 +2559,16 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 }
 
 class _WhatsAppDoodlePainter extends CustomPainter {
-  const _WhatsAppDoodlePainter();
+  final Color color;
+
+  const _WhatsAppDoodlePainter({
+    this.color = const Color(0x09FFFFFF),
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white.withOpacity(0.035)
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
@@ -2427,7 +2610,8 @@ class _WhatsAppDoodlePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _WhatsAppDoodlePainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _AgoraTokenBuilder {
