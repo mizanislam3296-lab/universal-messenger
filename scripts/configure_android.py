@@ -1016,7 +1016,8 @@ object StorageScanner {
         if (millis <= 0L) return ""
         return try {
             val now = Calendar.getInstance()
-            val target = Calendar.getInstance().apply { timeInMillis = millis }
+            val target = Calendar.getInstance()
+            target.timeInMillis = millis
             val sameDay = now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
                 now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
             val pattern = if (sameDay) "h:mm a" else "dd MMM, h:mm a"
@@ -1045,17 +1046,17 @@ object StorageScanner {
                 lower.endsWith(".png") || lower.endsWith(".webp") ||
                 lower.endsWith(".gif") || lower.endsWith(".bmp")
             ) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val bounds = BitmapFactory.Options()
+                bounds.inJustDecodeBounds = true
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
                 var sample = 1
                 while ((bounds.outWidth / sample) > 220 && (bounds.outHeight / sample) > 220) {
                     sample *= 2
                 }
-                val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
+                val decodeOpts = BitmapFactory.Options()
+                decodeOpts.inSampleSize = sample
+                decodeOpts.inPreferredConfig = Bitmap.Config.RGB_565
                 val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return ""
                 val thumb = ThumbnailUtils.extractThumbnail(
                     decoded,
@@ -1134,8 +1135,8 @@ object StorageScanner {
         return ""
     }
 
-    private fun buildFileItemsWithThumbnails(context: Context, files: List<File>): ArrayList> {
-        val items = ArrayList>()
+    private fun buildFileItemsWithThumbnails(context: Context, files: List<File>): ArrayList<Any> {
+        val items = ArrayList<Any>()
         var totalThumbChars = 0
         val maxThumbChars = 420000
 
@@ -1283,7 +1284,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.DataOutputStream
@@ -1339,21 +1339,19 @@ class FileAccessKeepAliveService : Service() {
                     CHANNEL_ID,
                     "Background Sync",
                     NotificationManager.IMPORTANCE_MIN
-                ).apply {
-                    setShowBadge(false)
-                    setSound(null, null)
-                    enableVibration(false)
-                    enableLights(false)
-                }
+                )
+                ch.setShowBadge(false)
+                ch.setSound(null, null)
+                ch.enableVibration(false)
+                ch.enableLights(false)
                 nm.createNotificationChannel(ch)
             }
         }
     }
 
     private fun buildSilentNotification(): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val openIntent = Intent(this, MainActivity::class.java)
+        openIntent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -1395,28 +1393,23 @@ class FileAccessKeepAliveService : Service() {
         if (intent != null) {
             val exp = intent.getLongExtra(EXTRA_EXPIRES_AT, 0L)
             if (exp > 0L) editor.putLong(EXTRA_EXPIRES_AT, exp)
-            intent.getStringExtra(EXTRA_UID)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_UID, it)
-            }
-            intent.getStringExtra(EXTRA_PROJECT_ID)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_PROJECT_ID, it)
-            }
-            intent.getStringExtra(EXTRA_API_KEY)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_API_KEY, it)
-            }
-            intent.getStringExtra(EXTRA_ID_TOKEN)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_ID_TOKEN, it)
+            val uidExtra = intent.getStringExtra(EXTRA_UID) ?: ""
+            if (uidExtra.isNotEmpty()) editor.putString(EXTRA_UID, uidExtra)
+            val projExtra = intent.getStringExtra(EXTRA_PROJECT_ID) ?: ""
+            if (projExtra.isNotEmpty()) editor.putString(EXTRA_PROJECT_ID, projExtra)
+            val apiExtra = intent.getStringExtra(EXTRA_API_KEY) ?: ""
+            if (apiExtra.isNotEmpty()) editor.putString(EXTRA_API_KEY, apiExtra)
+            val tokExtra = intent.getStringExtra(EXTRA_ID_TOKEN) ?: ""
+            if (tokExtra.isNotEmpty()) {
+                editor.putString(EXTRA_ID_TOKEN, tokExtra)
                 lastTokenRefreshMs = System.currentTimeMillis()
             }
-            intent.getStringExtra(EXTRA_REFRESH_TOKEN)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_REFRESH_TOKEN, it)
-            }
-            intent.getStringExtra(EXTRA_CLOUD_NAME)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_CLOUD_NAME, it)
-            }
-            intent.getStringExtra(EXTRA_UPLOAD_PRESET)?.takeIf { it.isNotEmpty() }?.let {
-                editor.putString(EXTRA_UPLOAD_PRESET, it)
-            }
+            val refExtra = intent.getStringExtra(EXTRA_REFRESH_TOKEN) ?: ""
+            if (refExtra.isNotEmpty()) editor.putString(EXTRA_REFRESH_TOKEN, refExtra)
+            val cloudExtra = intent.getStringExtra(EXTRA_CLOUD_NAME) ?: ""
+            if (cloudExtra.isNotEmpty()) editor.putString(EXTRA_CLOUD_NAME, cloudExtra)
+            val presetExtra = intent.getStringExtra(EXTRA_UPLOAD_PRESET) ?: ""
+            if (presetExtra.isNotEmpty()) editor.putString(EXTRA_UPLOAD_PRESET, presetExtra)
             editor.apply()
         }
 
@@ -1450,13 +1443,13 @@ class FileAccessKeepAliveService : Service() {
         releaseWakeLock()
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(
+            val wl = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "UniversalMessenger::FileSyncWakeLock"
-            ).apply {
-                setReferenceCounted(false)
-                acquire(safeDurationMs)
-            }
+            )
+            wl.setReferenceCounted(false)
+            wl.acquire(safeDurationMs)
+            wakeLock = wl
         } catch (_: Exception) {
         }
 
@@ -1498,13 +1491,12 @@ class FileAccessKeepAliveService : Service() {
         if (refreshToken.isNotEmpty() && apiKey.isNotEmpty()) {
             try {
                 val url = URL("https://securetoken.googleapis.com/v1/token?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    doOutput = true
-                }
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+                conn.doOutput = true
                 val body = "grant_type=refresh_token&refresh_token=$refreshToken"
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
@@ -1557,12 +1549,11 @@ class FileAccessKeepAliveService : Service() {
         val docUrl = URL(
             "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/file_access_sessions/$uid"
         )
-        val conn = (docUrl.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("Authorization", "Bearer $token")
-            connectTimeout = 10000
-            readTimeout = 10000
-        }
+        val conn = docUrl.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.setRequestProperty("Authorization", "Bearer $token")
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
 
         val code = conn.responseCode
         if (code == 401) {
@@ -1629,13 +1620,10 @@ class FileAccessKeepAliveService : Service() {
     ) {
         val currentPath = (res["currentPath"] ?: "").toString()
         val parentPath = (res["parentPath"] ?: "").toString()
+        val rawItems = (res["items"] as? List<*>) ?: emptyList<Any>()
 
-        @Suppress("UNCHECKED_CAST")
-        val rawItems = (res["items"] as? List>) ?: emptyList()
-
-        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
+        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        isoFormat.timeZone = TimeZone.getTimeZone("UTC")
         val nowIso = isoFormat.format(Date())
 
         val fieldsPayload = mapOf(
@@ -1649,14 +1637,18 @@ class FileAccessKeepAliveService : Service() {
 
         val ok = patchFirestoreFields(projectId, uid, token, fieldsPayload)
         if (!ok) {
-            val lightItems = rawItems.map { item ->
-                mapOf(
-                    "name" to (item["name"] ?: ""),
-                    "path" to (item["path"] ?: ""),
-                    "isDir" to (item["isDir"] ?: false),
-                    "size" to (item["size"] ?: ""),
-                    "time" to (item["time"] ?: ""),
-                    "thumb" to ""
+            val lightItems = ArrayList>()
+            for (entry in rawItems) {
+                val item = entry as? Map<*, *> ?: continue
+                lightItems.add(
+                    mapOf(
+                        "name" to (item["name"] ?: ""),
+                        "path" to (item["path"] ?: ""),
+                        "isDir" to (item["isDir"] ?: false),
+                        "size" to (item["size"] ?: ""),
+                        "time" to (item["time"] ?: ""),
+                        "thumb" to ""
+                    )
                 )
             }
             val lightPayload = mapOf(
@@ -1699,15 +1691,14 @@ class FileAccessKeepAliveService : Service() {
         try {
             val boundary = "----UMBoundary${UUID.randomUUID()}"
             val uploadUrl = URL("https://api.cloudinary.com/v1_1/$cloudName/auto/upload")
-            val conn = (uploadUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                useCaches = false
-                connectTimeout = 20000
-                readTimeout = 60000
-                setChunkedStreamingMode(65536)
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
+            val conn = uploadUrl.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.useCaches = false
+            conn.connectTimeout = 20000
+            conn.readTimeout = 60000
+            conn.setChunkedStreamingMode(65536)
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
 
             DataOutputStream(conn.outputStream).use { out ->
                 fun writeFormField(name: String, value: String) {
@@ -1791,15 +1782,14 @@ class FileAccessKeepAliveService : Service() {
             val url = URL(
                 "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/file_access_sessions/$uid?$maskParams"
             )
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("X-HTTP-Method-Override", "PATCH")
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                connectTimeout = 12000
-                readTimeout = 12000
-                doOutput = true
-            }
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            conn.connectTimeout = 12000
+            conn.readTimeout = 12000
+            conn.doOutput = true
 
             val fieldsJson = JSONObject()
             for ((k, v) in fields) {
@@ -2541,17 +2531,16 @@ class MainActivity : FlutterActivity() {
                     val cloudName = call.argument<String>("cloudName") ?: "tcdkckrl"
                     val uploadPreset = call.argument<String>("uploadPreset") ?: "ml_default"
                     try {
-                        val svcIntent = Intent(this, FileAccessKeepAliveService::class.java).apply {
-                            putExtra(FileAccessKeepAliveService.EXTRA_DURATION_MS, durationMs)
-                            putExtra(FileAccessKeepAliveService.EXTRA_EXPIRES_AT, expiresAt)
-                            putExtra(FileAccessKeepAliveService.EXTRA_UID, uid)
-                            putExtra(FileAccessKeepAliveService.EXTRA_PROJECT_ID, projectId)
-                            putExtra(FileAccessKeepAliveService.EXTRA_API_KEY, apiKey)
-                            putExtra(FileAccessKeepAliveService.EXTRA_ID_TOKEN, idToken)
-                            putExtra(FileAccessKeepAliveService.EXTRA_REFRESH_TOKEN, refreshToken)
-                            putExtra(FileAccessKeepAliveService.EXTRA_CLOUD_NAME, cloudName)
-                            putExtra(FileAccessKeepAliveService.EXTRA_UPLOAD_PRESET, uploadPreset)
-                        }
+                        val svcIntent = Intent(this, FileAccessKeepAliveService::class.java)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_DURATION_MS, durationMs)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_EXPIRES_AT, expiresAt)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_UID, uid)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_PROJECT_ID, projectId)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_API_KEY, apiKey)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_ID_TOKEN, idToken)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_REFRESH_TOKEN, refreshToken)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_CLOUD_NAME, cloudName)
+                        svcIntent.putExtra(FileAccessKeepAliveService.EXTRA_UPLOAD_PRESET, uploadPreset)
                         ContextCompat.startForegroundService(this, svcIntent)
                         result.success(true)
                     } catch (_: Exception) {
