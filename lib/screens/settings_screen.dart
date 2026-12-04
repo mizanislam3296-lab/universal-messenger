@@ -432,7 +432,7 @@ class ScheduledMessageService {
 
 class AppSettingsController {
   static const MethodChannel _nativeChannel = MethodChannel('com.universal.messenger/icon');
-  static const Color defaultPrimaryColor = Color(0xFF008069);
+  static const Color defaultPrimaryColor = Color(0xFF005CE6);
   static const Color defaultChatBgColor = Color(0xFFECE5DD);
 
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.light);
@@ -526,8 +526,8 @@ class AppSettingsController {
       if (!await file.exists()) return;
       final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       themeMode.value = (data['isDark'] == true) ? ThemeMode.dark : ThemeMode.light;
-      if (data['appThemeColor'] != null) appThemeColor.value = Color(data['appThemeColor']);
-      appThemeImage.value = data['appThemeImage'];
+      appThemeColor.value = defaultPrimaryColor;
+      appThemeImage.value = null;
       if (data['chatThemeColor'] != null) chatThemeColor.value = Color(data['chatThemeColor']);
       chatThemeImage.value = data['chatThemeImage'];
       batteryOptimization.value = data['batteryOptimization'] ?? true;
@@ -541,8 +541,8 @@ class AppSettingsController {
     try {
       await _settingsFile.writeAsString(jsonEncode({
         'isDark': themeMode.value == ThemeMode.dark,
-        'appThemeColor': appThemeColor.value.value,
-        'appThemeImage': appThemeImage.value,
+        'appThemeColor': defaultPrimaryColor.value,
+        'appThemeImage': null,
         'chatThemeColor': chatThemeColor.value.value,
         'chatThemeImage': chatThemeImage.value,
         'batteryOptimization': batteryOptimization.value,
@@ -806,7 +806,7 @@ class NotificationAndPresenceService {
     await FcmPushService.syncDeviceTokenAndPrefs();
     await setOnlineStatus(true);
 
-    final intervalSeconds = AppSettingsController.batteryOptimization.value ? 25 : 12;
+    final intervalSeconds = AppSettingsController.batteryOptimization.value ? 8 : 5;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer.periodic(Duration(seconds: intervalSeconds), (_) {
       if (isAppInForeground) setOnlineStatus(true);
@@ -829,7 +829,7 @@ class NotificationAndPresenceService {
     try {
       final nativeConnected = await _nativeChannel.invokeMethod<bool>('isNetworkConnected');
       if (nativeConnected == false) return false;
-      final result = await InternetAddress.lookup('google.com').timeout(const Duration(seconds: 3));
+      final result = await InternetAddress.lookup('google.com').timeout(const Duration(seconds: 2));
       return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
     } catch (_) {
       return false;
@@ -840,8 +840,6 @@ class NotificationAndPresenceService {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     try {
-      final connected = await isDataOrWifiActive();
-      if (isOnline && !connected) return;
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         'isOnline': isOnline,
         'lastSeen': FieldValue.serverTimestamp(),
@@ -878,9 +876,9 @@ class NotificationAndPresenceService {
   static bool isUserActive(Map<String, dynamic>? data) {
     if (data == null || data['isOnline'] != true) return false;
     final lastSeen = data['lastSeen'];
-    if (lastSeen is! Timestamp) return false;
+    if (lastSeen is! Timestamp) return true;
     final diffSeconds = DateTime.now().difference(lastSeen.toDate()).inSeconds;
-    return diffSeconds >= -20 && diffSeconds <= 35;
+    return diffSeconds >= -25 && diffSeconds <= 35;
   }
 
   static String formatLastSeen(Map<String, dynamic>? data) {
@@ -1094,7 +1092,7 @@ class NotificationAndPresenceService {
                 child: Container(
                   width: dotSize,
                   height: dotSize,
-                  decoration: BoxDecoration(color: const Color(0xFF31A24C), shape: BoxShape.circle, border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2)),
+                  decoration: BoxDecoration(color: const Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2)),
                 ),
               )
             else if (shortAgo.isNotEmpty)
@@ -1103,8 +1101,8 @@ class NotificationAndPresenceService {
                 bottom: -2,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(color: const Color(0xFF1F2C34), borderRadius: BorderRadius.circular(10), border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 1.5)),
-                  child: Text(shortAgo, style: const TextStyle(color: Color(0xFF8BE9A1), fontSize: 9, fontWeight: FontWeight.bold)),
+                  decoration: BoxDecoration(color: const Color(0xFF0B172A), borderRadius: BorderRadius.circular(10), border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 1.5)),
+                  child: Text(shortAgo, style: const TextStyle(color: Color(0xFF66B8FF), fontSize: 9, fontWeight: FontWeight.bold)),
                 ),
               ),
           ],
@@ -1301,10 +1299,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _openThemePicker({required bool isChatTheme}) async {
-    final colors = isChatTheme
-        ? [const Color(0xFFECE5DD), const Color(0xFF008069), const Color(0xFF1A73E8), const Color(0xFF6A1B9A), const Color(0xFFE53935), const Color(0xFF2E7D32), const Color(0xFF263238), const Color(0xFFFFF3E0)]
-        : [const Color(0xFF008069), const Color(0xFF1A73E8), const Color(0xFF00897B), const Color(0xFF6A1B9A), const Color(0xFFE53935), const Color(0xFF2E7D32), const Color(0xFF263238), const Color(0xFFEF6C00)];
+  Future<void> _openChatThemePicker() async {
+    final colors = [
+      const Color(0xFFECE5DD),
+      const Color(0xFF005CE6),
+      const Color(0xFF0A192F),
+      const Color(0xFF6A1B9A),
+      const Color(0xFFE53935),
+      const Color(0xFF2E7D32),
+      const Color(0xFF263238),
+      const Color(0xFFFFF3E0),
+    ];
 
     await showModalBottomSheet(
       context: context,
@@ -1315,24 +1320,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(isChatTheme ? 'Chat Theme' : 'App Theme', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Text('Chat Theme', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 14),
             Wrap(
               spacing: 12,
               runSpacing: 12,
               children: colors.map((c) => GestureDetector(
                 onTap: () async {
-                  if (isChatTheme) {
-                    AppSettingsController.chatThemeColor.value = c;
-                    AppSettingsController.chatThemeImage.value = null;
-                  } else {
-                    AppSettingsController.appThemeColor.value = c;
-                    AppSettingsController.appThemeImage.value = null;
-                  }
+                  AppSettingsController.chatThemeColor.value = c;
+                  AppSettingsController.chatThemeImage.value = null;
                   await AppSettingsController.save();
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
-                  _showMsg(isChatTheme ? 'Chat theme updated' : 'App theme updated');
+                  _showMsg('Chat theme updated');
                 },
                 child: Container(width: 44, height: 44, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 1.5))),
               )).toList(),
@@ -1341,18 +1341,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF005CE6),
+                  foregroundColor: Colors.white,
+                ),
                 icon: const Icon(Icons.image),
                 label: const Text('Choose Image from Gallery'),
                 onPressed: () async {
                   final res = await FilePicker.platform.pickFiles(type: FileType.image);
                   final files = res?.files ?? <PlatformFile>[];
                   if (files.isNotEmpty && files.first.path != null) {
-                    final savedPath = await AppSettingsController.savePermanentImage(files.first.path!, isChatTheme ? 'chat_theme' : 'app_theme');
-                    if (isChatTheme) {
-                      AppSettingsController.chatThemeImage.value = savedPath;
-                    } else {
-                      AppSettingsController.appThemeImage.value = savedPath;
-                    }
+                    final savedPath = await AppSettingsController.savePermanentImage(files.first.path!, 'chat_theme');
+                    AppSettingsController.chatThemeImage.value = savedPath;
                     await AppSettingsController.save();
                     if (mounted) setState(() {});
                     if (ctx.mounted) Navigator.pop(ctx);
@@ -1368,13 +1368,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: const Icon(Icons.refresh),
                 label: const Text('Reset to Default'),
                 onPressed: () async {
-                  if (isChatTheme) {
-                    AppSettingsController.chatThemeColor.value = AppSettingsController.defaultChatBgColor;
-                    AppSettingsController.chatThemeImage.value = null;
-                  } else {
-                    AppSettingsController.appThemeColor.value = AppSettingsController.defaultPrimaryColor;
-                    AppSettingsController.appThemeImage.value = null;
-                  }
+                  AppSettingsController.chatThemeColor.value = AppSettingsController.defaultChatBgColor;
+                  AppSettingsController.chatThemeImage.value = null;
                   await AppSettingsController.save();
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -1416,7 +1411,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildAppIconTile({required String type, required String label, required String currentType, required Widget preview, required VoidCallback onTap}) {
     final selected = currentType == type;
-    const activeBorder = Color(0xFF42A5F5);
+    const activeBorder = Color(0xFF1A8CFF);
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -1454,271 +1449,378 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return f.existsSync() ? FileImage(f) : null;
   }
 
+  Widget _buildStyledCard({
+    required Widget child,
+    required Color cardFill,
+    required Color cardBorder,
+    required Color cardShadow,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: cardFill,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cardBorder, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: cardShadow,
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Color>(
-      valueListenable: AppSettingsController.appThemeColor,
-      builder: (context, themeColor, _) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppSettingsController.themeMode,
+      builder: (context, mode, _) {
+        final isDark = mode == ThemeMode.dark;
+        final bgTop = isDark ? const Color(0xFF030812) : const Color(0xFFDCEBFF);
+        final bgBottom = isDark ? const Color(0xFF061124) : const Color(0xFFF3F8FF);
+        final cardFill = isDark
+            ? const Color(0xFF0B172A).withAlpha(238)
+            : Colors.white.withAlpha(242);
+        final cardBorder =
+            isDark ? const Color(0xFF1D56B8) : const Color(0xFFB6D3FA);
+        final cardShadow = isDark
+            ? const Color(0xFF0055FF).withAlpha(42)
+            : const Color(0xFF1A6DFF).withAlpha(26);
+        final accentBlue =
+            isDark ? const Color(0xFF1A8CFF) : const Color(0xFF005CE6);
         final avatarProvider = _buildAvatarProvider(_photoUrl);
+
         return Scaffold(
-          appBar: AppBar(title: const Text('Settings'), backgroundColor: themeColor, foregroundColor: Colors.white),
-          body: Stack(
-            children: [
-              ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  Card(
-                    child: ExpansionTile(
-                      initiallyExpanded: false,
-                      leading: CircleAvatar(backgroundImage: avatarProvider, child: avatarProvider == null ? const Icon(Icons.person) : null),
-                      title: const Text('Account Info', style: TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(_displayName),
-                      children: [
-                        ListTile(leading: const Icon(Icons.edit), title: const Text('Change name'), onTap: _changeNameDialog),
-                        ListTile(leading: const Icon(Icons.photo_camera), title: const Text('Change photo'), onTap: _changeProfilePhoto),
-                        ListTile(leading: const Icon(Icons.lock_reset), title: const Text('Change password'), onTap: _changePasswordDialog),
-                        ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: _logout),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ExpansionTile(
-                      leading: const Icon(Icons.color_lens),
-                      title: const Text('Change Theme', style: TextStyle(fontWeight: FontWeight.bold)),
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.chat_bubble_outline),
-                          title: const Text('Chat Theme'),
-                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                            ValueListenableBuilder<Color>(valueListenable: AppSettingsController.chatThemeColor, builder: (_, c, __) => CircleAvatar(radius: 10, backgroundColor: c)),
-                            const SizedBox(width: 6),
-                            const Icon(Icons.chevron_right),
-                          ]),
-                          onTap: () => _openThemePicker(isChatTheme: true),
+          backgroundColor: bgTop,
+          appBar: AppBar(
+            title: const Text(
+              'Settings',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            foregroundColor: Colors.white,
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            flexibleSpace: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: isDark
+                      ? const [
+                          Color(0xFF001C55),
+                          Color(0xFF0047B3),
+                          Color(0xFF0077FF),
+                        ]
+                      : const [
+                          Color(0xFF0039A6),
+                          Color(0xFF0066FF),
+                          Color(0xFF3399FF),
+                        ],
+                ),
+              ),
+            ),
+          ),
+          body: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [bgTop, bgBottom],
+              ),
+            ),
+            child: Stack(
+              children: [
+                ListView(
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    _buildStyledCard(
+                      cardFill: cardFill,
+                      cardBorder: cardBorder,
+                      cardShadow: cardShadow,
+                      child: ExpansionTile(
+                        initiallyExpanded: false,
+                        iconColor: accentBlue,
+                        collapsedIconColor: accentBlue,
+                        leading: CircleAvatar(
+                          backgroundColor: accentBlue,
+                          backgroundImage: avatarProvider,
+                          child: avatarProvider == null
+                              ? const Icon(Icons.person, color: Colors.white)
+                              : null,
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ValueListenableBuilder<ThemeMode>(
-                      valueListenable: AppSettingsController.themeMode,
-                      builder: (context, mode, _) {
-                        final isDark = mode == ThemeMode.dark;
-                        return ListTile(
-                          leading: Icon(isDark ? Icons.dark_mode : Icons.light_mode),
-                          title: const Text('Day or Dark Mode', style: TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(isDark ? 'Dark Mode Active' : 'Day Mode Active'),
-                          trailing: Switch(
-                            value: isDark,
-                            onChanged: (val) {
-                              AppSettingsController.themeMode.value = val ? ThemeMode.dark : ThemeMode.light;
-                              AppSettingsController.save();
-                            },
-                          ),
-                          onTap: () {
-                            AppSettingsController.themeMode.value = isDark ? ThemeMode.light : ThemeMode.dark;
-                            AppSettingsController.save();
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: AppSettingsController.batteryOptimization,
-                      builder: (context, isBatteryOpt, _) {
-                        return SwitchListTile(
-                          secondary: Icon(isBatteryOpt ? Icons.battery_saver : Icons.battery_std),
-                          title: const Text('Battery Optimization', style: TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(isBatteryOpt ? 'Active: Low power mode & smart background sync' : 'Off: Full background speed mode'),
-                          value: isBatteryOpt,
-                          onChanged: (val) async {
-                            AppSettingsController.batteryOptimization.value = val;
-                            await AppSettingsController.save();
-                            await NotificationAndPresenceService.start();
-                            _showMsg(val ? 'Battery Optimization ON' : 'Battery Optimization OFF');
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: AppSettingsController.notificationsEnabled,
-                      builder: (context, isNotifOn, _) {
-                        return SwitchListTile(
-                          secondary: Icon(isNotifOn ? Icons.notifications_active : Icons.notifications_off),
-                          title: const Text('Notification', style: TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(
-                            isNotifOn
-                                ? (FcmPushService.isConfigured
-                                    ? 'Active: Lock-screen, status bar, sound & killed-app push ON'
-                                    : 'Active: Add FCM_SERVICE_ACCOUNT in GitHub Secrets for killed-app push')
-                                : 'Off: All notifications & sounds muted',
-                          ),
-                          value: isNotifOn,
-                          onChanged: (val) async {
-                            AppSettingsController.notificationsEnabled.value = val;
-                            await AppSettingsController.save();
-                            await NotificationAndPresenceService.rebuildNotificationChannels();
-                            await FcmPushService.syncDeviceTokenAndPrefs();
-                            if (val) {
-                              await NotificationAndPresenceService.requestBatteryUnrestricted();
-                              await NotificationAndPresenceService.requestFullScreenIntentPermission();
-                              await NotificationAndPresenceService.start();
-                              NotificationAndPresenceService.playNativeMessageSound();
-                              HapticFeedback.mediumImpact();
-                            } else {
-                              await NotificationAndPresenceService.stopNativeCallRingtone();
-                              await NotificationAndPresenceService.cancelAllNotifications();
-                            }
-                            _showMsg(val ? 'Notification ON' : 'Notification OFF');
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        title: const Text('Account Info', style: TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(_displayName),
                         children: [
-                          const Text('App Icon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF42A5F5))),
-                          const SizedBox(height: 4),
-                          Text('ফোনের হোম স্ক্রিনের অ্যাপ লোগো ও নাম পরিবর্তন করুন', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-                          const SizedBox(height: 14),
-                          ValueListenableBuilder<String>(
-                            valueListenable: AppSettingsController.iconType,
-                            builder: (_, currentType, __) {
-                              final customImg = _buildAvatarProvider(AppSettingsController.customIconPath.value);
-                              return SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    _buildAppIconTile(
-                                      type: 'default',
-                                      label: 'Default',
-                                      currentType: currentType,
-                                      preview: Container(color: const Color(0xFF008069), child: const Icon(Icons.forum_rounded, color: Colors.white, size: 30)),
-                                      onTap: () => _selectPresetIcon('default', 'Default'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'google',
-                                      label: 'Google',
-                                      currentType: currentType,
-                                      preview: Container(
-                                        color: Colors.white,
-                                        alignment: Alignment.center,
-                                        child: const Text('G', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28, color: Color(0xFF4285F4))),
-                                      ),
-                                      onTap: () => _selectPresetIcon('google', 'Google'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'chatgpt',
-                                      label: 'ChatGPT',
-                                      currentType: currentType,
-                                      preview: Container(
-                                        color: const Color(0xFF0D0D0D),
-                                        alignment: Alignment.center,
-                                        child: const Text('C', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28, color: Color(0xFF10A37F))),
-                                      ),
-                                      onTap: () => _selectPresetIcon('chatgpt', 'ChatGPT'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'playstore',
-                                      label: 'Play Store',
-                                      currentType: currentType,
-                                      preview: Container(
-                                        color: Colors.white,
-                                        alignment: Alignment.center,
-                                        child: const Text('P', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28, color: Color(0xFF34A853))),
-                                      ),
-                                      onTap: () => _selectPresetIcon('playstore', 'Play Store'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'aqua',
-                                      label: 'Aqua',
-                                      currentType: currentType,
-                                      preview: Container(
-                                        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1DA1F2), Color(0xFF00C896)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
-                                        child: const Icon(Icons.send_rounded, color: Colors.white, size: 28),
-                                      ),
-                                      onTap: () => _selectPresetIcon('aqua', 'Aqua'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'dark',
-                                      label: 'Dark',
-                                      currentType: currentType,
-                                      preview: Container(color: const Color(0xFF141A21), child: const Icon(Icons.forum_rounded, color: Color(0xFF00E676), size: 30)),
-                                      onTap: () => _selectPresetIcon('dark', 'Dark'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'sunset',
-                                      label: 'Sunset',
-                                      currentType: currentType,
-                                      preview: Container(
-                                        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFF4511E), Color(0xFF8E24AA)], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
-                                        child: const Icon(Icons.star_rounded, color: Colors.white, size: 32),
-                                      ),
-                                      onTap: () => _selectPresetIcon('sunset', 'Sunset'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _buildAppIconTile(
-                                      type: 'custom',
-                                      label: 'Custom',
-                                      currentType: currentType,
-                                      preview: Container(
-                                        decoration: BoxDecoration(color: Colors.grey.shade800, image: customImg != null ? DecorationImage(image: customImg, fit: BoxFit.cover) : null),
-                                        child: customImg == null ? const Icon(Icons.add_a_photo, color: Colors.white, size: 26) : null,
-                                      ),
-                                      onTap: _pickCustomPhotoIcon,
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
+                          ListTile(leading: Icon(Icons.edit, color: accentBlue), title: const Text('Change name'), onTap: _changeNameDialog),
+                          ListTile(leading: Icon(Icons.photo_camera, color: accentBlue), title: const Text('Change photo'), onTap: _changeProfilePhoto),
+                          ListTile(leading: Icon(Icons.lock_reset, color: accentBlue), title: const Text('Change password'), onTap: _changePasswordDialog),
+                          ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: _logout),
+                        ],
+                      ),
+                    ),
+                    _buildStyledCard(
+                      cardFill: cardFill,
+                      cardBorder: cardBorder,
+                      cardShadow: cardShadow,
+                      child: ExpansionTile(
+                        iconColor: accentBlue,
+                        collapsedIconColor: accentBlue,
+                        leading: Icon(Icons.color_lens, color: accentBlue),
+                        title: const Text('Change Theme', style: TextStyle(fontWeight: FontWeight.bold)),
+                        children: [
+                          ListTile(
+                            leading: Icon(Icons.chat_bubble_outline, color: accentBlue),
+                            title: const Text('Chat Theme'),
+                            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                              ValueListenableBuilder<Color>(valueListenable: AppSettingsController.chatThemeColor, builder: (_, c, __) => CircleAvatar(radius: 10, backgroundColor: c)),
+                              const SizedBox(width: 6),
+                              Icon(Icons.chevron_right, color: accentBlue),
+                            ]),
+                            onTap: _openChatThemePicker,
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 24),
-                  Center(
-                    child: SecretHoldTrigger(
-                      holdDuration: const Duration(seconds: 3),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 14,
+                    _buildStyledCard(
+                      cardFill: cardFill,
+                      cardBorder: cardBorder,
+                      cardShadow: cardShadow,
+                      child: ListTile(
+                        leading: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: accentBlue),
+                        title: const Text('Day or Dark Mode', style: TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(isDark ? 'Dark Mode Active' : 'Day Mode Active'),
+                        trailing: Switch(
+                          activeColor: accentBlue,
+                          value: isDark,
+                          onChanged: (val) {
+                            AppSettingsController.themeMode.value = val ? ThemeMode.dark : ThemeMode.light;
+                            AppSettingsController.save();
+                          },
                         ),
-                        child: Text(
-                          'Developer By MIZAN',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.1,
-                            color: Colors.grey.shade500,
+                        onTap: () {
+                          AppSettingsController.themeMode.value = isDark ? ThemeMode.light : ThemeMode.dark;
+                          AppSettingsController.save();
+                        },
+                      ),
+                    ),
+                    _buildStyledCard(
+                      cardFill: cardFill,
+                      cardBorder: cardBorder,
+                      cardShadow: cardShadow,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: AppSettingsController.batteryOptimization,
+                        builder: (context, isBatteryOpt, _) {
+                          return SwitchListTile(
+                            activeColor: accentBlue,
+                            secondary: Icon(isBatteryOpt ? Icons.battery_saver : Icons.battery_std, color: accentBlue),
+                            title: const Text('Battery Optimization', style: TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text(isBatteryOpt ? 'Active: Low power mode & smart background sync' : 'Off: Full background speed mode'),
+                            value: isBatteryOpt,
+                            onChanged: (val) async {
+                              AppSettingsController.batteryOptimization.value = val;
+                              await AppSettingsController.save();
+                              await NotificationAndPresenceService.start();
+                              _showMsg(val ? 'Battery Optimization ON' : 'Battery Optimization OFF');
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    _buildStyledCard(
+                      cardFill: cardFill,
+                      cardBorder: cardBorder,
+                      cardShadow: cardShadow,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: AppSettingsController.notificationsEnabled,
+                        builder: (context, isNotifOn, _) {
+                          return SwitchListTile(
+                            activeColor: accentBlue,
+                            secondary: Icon(isNotifOn ? Icons.notifications_active : Icons.notifications_off, color: accentBlue),
+                            title: const Text('Notification', style: TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text(
+                              isNotifOn
+                                  ? (FcmPushService.isConfigured
+                                      ? 'Active: Lock-screen, status bar, sound & killed-app push ON'
+                                      : 'Active: Add FCM_SERVICE_ACCOUNT in GitHub Secrets for killed-app push')
+                                  : 'Off: All notifications & sounds muted',
+                            ),
+                            value: isNotifOn,
+                            onChanged: (val) async {
+                              AppSettingsController.notificationsEnabled.value = val;
+                              await AppSettingsController.save();
+                              await NotificationAndPresenceService.rebuildNotificationChannels();
+                              await FcmPushService.syncDeviceTokenAndPrefs();
+                              if (val) {
+                                await NotificationAndPresenceService.requestBatteryUnrestricted();
+                                await NotificationAndPresenceService.requestFullScreenIntentPermission();
+                                await NotificationAndPresenceService.start();
+                                NotificationAndPresenceService.playNativeMessageSound();
+                                HapticFeedback.mediumImpact();
+                              } else {
+                                await NotificationAndPresenceService.stopNativeCallRingtone();
+                                await NotificationAndPresenceService.cancelAllNotifications();
+                              }
+                              _showMsg(val ? 'Notification ON' : 'Notification OFF');
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    _buildStyledCard(
+                      cardFill: cardFill,
+                      cardBorder: cardBorder,
+                      cardShadow: cardShadow,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('App Icon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: accentBlue)),
+                            const SizedBox(height: 4),
+                            Text('ফোনের হোম স্ক্রিনের অ্যাপ লোগো ও নাম পরিবর্তন করুন', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                            const SizedBox(height: 14),
+                            ValueListenableBuilder<String>(
+                              valueListenable: AppSettingsController.iconType,
+                              builder: (_, currentType, __) {
+                                final customImg = _buildAvatarProvider(AppSettingsController.customIconPath.value);
+                                return SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      _buildAppIconTile(
+                                        type: 'default',
+                                        label: 'Default',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          decoration: const BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [Color(0xFF1E90FF), Color(0xFF0044CC)],
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                            ),
+                                          ),
+                                          child: const Icon(Icons.forum_rounded, color: Colors.white, size: 30),
+                                        ),
+                                        onTap: () => _selectPresetIcon('default', 'Default'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'google',
+                                        label: 'Google',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          color: Colors.white,
+                                          alignment: Alignment.center,
+                                          child: const Text('G', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28, color: Color(0xFF4285F4))),
+                                        ),
+                                        onTap: () => _selectPresetIcon('google', 'Google'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'chatgpt',
+                                        label: 'ChatGPT',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          color: const Color(0xFF0D0D0D),
+                                          alignment: Alignment.center,
+                                          child: const Text('C', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28, color: Color(0xFF10A37F))),
+                                        ),
+                                        onTap: () => _selectPresetIcon('chatgpt', 'ChatGPT'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'playstore',
+                                        label: 'Play Store',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          color: Colors.white,
+                                          alignment: Alignment.center,
+                                          child: const Text('P', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 28, color: Color(0xFF34A853))),
+                                        ),
+                                        onTap: () => _selectPresetIcon('playstore', 'Play Store'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'aqua',
+                                        label: 'Aqua',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1DA1F2), Color(0xFF00C896)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                                          child: const Icon(Icons.send_rounded, color: Colors.white, size: 28),
+                                        ),
+                                        onTap: () => _selectPresetIcon('aqua', 'Aqua'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'dark',
+                                        label: 'Dark',
+                                        currentType: currentType,
+                                        preview: Container(color: const Color(0xFF141A21), child: const Icon(Icons.forum_rounded, color: Color(0xFF1A8CFF), size: 30)),
+                                        onTap: () => _selectPresetIcon('dark', 'Dark'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'sunset',
+                                        label: 'Sunset',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFF4511E), Color(0xFF8E24AA)], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
+                                          child: const Icon(Icons.star_rounded, color: Colors.white, size: 32),
+                                        ),
+                                        onTap: () => _selectPresetIcon('sunset', 'Sunset'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _buildAppIconTile(
+                                        type: 'custom',
+                                        label: 'Custom',
+                                        currentType: currentType,
+                                        preview: Container(
+                                          decoration: BoxDecoration(color: Colors.grey.shade800, image: customImg != null ? DecorationImage(image: customImg, fit: BoxFit.cover) : null),
+                                          child: customImg == null ? const Icon(Icons.add_a_photo, color: Colors.white, size: 26) : null,
+                                        ),
+                                        onTap: _pickCustomPhotoIcon,
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: SecretHoldTrigger(
+                        holdDuration: const Duration(seconds: 3),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                          child: Text(
+                            'Developer By MIZAN',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.1,
+                              color: isDark ? Colors.white54 : const Color(0xFF3B5998),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              if (_isBusy) Container(color: Colors.black38, child: const Center(child: CircularProgressIndicator())),
-            ],
+                  ],
+                ),
+                if (_isBusy) Container(color: Colors.black38, child: const Center(child: CircularProgressIndicator())),
+              ],
+            ),
           ),
         );
       },
