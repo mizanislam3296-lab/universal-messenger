@@ -523,11 +523,11 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                   .collection('file_access_sessions')
                   .snapshots(),
               builder: (context, sessionSnap) {
-                final sessionMap = <String, Map<String, dynamic>>{};
+                final Map<String, dynamic> sessionMap = {};
                 if (sessionSnap.hasData) {
                   for (final doc in sessionSnap.data!.docs) {
-                    final d = doc.data() as Map<String, dynamic>?;
-                    if (d != null) sessionMap[doc.id] = d;
+                    final d = doc.data();
+                    if (d is Map<String, dynamic>) sessionMap[doc.id] = d;
                   }
                 }
 
@@ -556,8 +556,8 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
 
                     // অ্যাক্টিভ সেশন ও অনলাইন ইউজারদের উপরে দেখানো হবে
                     users.sort((a, b) {
-                      final sa = sessionMap[a.id];
-                      final sb = sessionMap[b.id];
+                      final sa = sessionMap[a.id] as Map<String, dynamic>?;
+                      final sb = sessionMap[b.id] as Map<String, dynamic>?;
                       final aLive = (sa?['status'] == 'granted') &&
                           (((sa?['expiresAt'] as num?)?.toInt() ?? 0) > now);
                       final bLive = (sb?['status'] == 'granted') &&
@@ -585,7 +585,8 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                                 .toString();
                         final email = (data['email'] ?? '').toString();
 
-                        final sess = sessionMap[doc.id];
+                        final sess =
+                            sessionMap[doc.id] as Map<String, dynamic>?;
                         final sessStatus = (sess?['status'] ?? '').toString();
                         final expiresAt =
                             (sess?['expiresAt'] as num?)?.toInt() ?? 0;
@@ -760,7 +761,7 @@ class AdminRemoteExplorerScreen extends StatefulWidget {
 
 class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   String _selectedTab = 'recents';
-  String _mediaFilter = 'all'; // 'all', 'image', 'video', 'file'
+  String _mediaFilter = 'all';
   bool _isSearching = false;
   bool _isLoadingList = false;
   bool _didInitialRefresh = false;
@@ -2623,7 +2624,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final currentPath = (raw['currentPath'] ?? '').toString();
     final parentPath = (raw['parentPath'] ?? '').toString();
     final rawList = raw['items'];
-    final cleanItems = >[];
+    final cleanItems = [];
 
     // Firestore 1MB ডকুমেন্ট লিমিট এড়িয়ে দ্রুত আপলোডের জন্য থাম্বনেইল বাজেট নিয়ন্ত্রণ
     int totalThumbChars = 0;
