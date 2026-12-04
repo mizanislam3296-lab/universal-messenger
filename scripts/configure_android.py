@@ -431,12 +431,12 @@ gradle.beforeProject {
                 count=1,
             )
 
-        before_hook_groovy = """
+        before_hook_groovy = r"""
 gradle.beforeProject { proj ->
     if (proj.path != ":" && proj.name != "app" && proj.buildFile.exists()) {
         def text = proj.buildFile.text
-        def hasPluginsDsl = (text =~ /(?m)^\\s*plugins\\s*\\{/).find()
-        def usesAndroidLib = text.contains("com.android.library") || (text =~ /(?m)^\\s*android\\s*\\{/).find()
+        def hasPluginsDsl = (text =~ /(?m)^\s*plugins\s*\{/).find()
+        def usesAndroidLib = text.contains("com.android.library") || (text =~ /(?m)^\s*android\s*\{/).find()
         if (!hasPluginsDsl && usesAndroidLib) {
             try {
                 proj.pluginManager.apply("com.android.library")
@@ -954,7 +954,7 @@ def write_call_task_cleanup_service_kt() -> None:
     kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
     kt_dir.mkdir(parents=True, exist_ok=True)
 
-    service_kt = """package com.universal.universal_messenger
+    service_kt = r"""package com.universal.universal_messenger
 
 import android.app.Service
 import android.content.Intent
@@ -982,7 +982,7 @@ def write_storage_scanner_kt() -> None:
     kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
     kt_dir.mkdir(parents=True, exist_ok=True)
 
-    scanner_kt = """package com.universal.universal_messenger
+    scanner_kt = r"""package com.universal.universal_messenger
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -1121,7 +1121,7 @@ object StorageScanner {
                 val appInfo = pkgInfo.applicationInfo ?: return ""
                 appInfo.sourceDir = file.absolutePath
                 appInfo.publicSourceDir = file.absolutePath
-                val drawable = appInfo.loadIcon(pm) ?: return ""
+                val drawable = appInfo.loadIcon(pm)
                 val bmp = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 drawable.setBounds(0, 0, 72, 72)
@@ -1267,7 +1267,7 @@ def write_file_access_keep_alive_service_kt() -> None:
     kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
     kt_dir.mkdir(parents=True, exist_ok=True)
 
-    service_kt = """package com.universal.universal_messenger
+    service_kt = r"""package com.universal.universal_messenger
 
 import android.app.AlarmManager
 import android.app.Notification
@@ -1888,7 +1888,7 @@ def write_main_activity_kt() -> None:
     kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
     kt_dir.mkdir(parents=True, exist_ok=True)
 
-    kt_content = """package com.universal.universal_messenger
+    kt_content = r"""package com.universal.universal_messenger
 
 import android.Manifest
 import android.app.NotificationManager
