@@ -2,7 +2,7 @@
 """
 Configure freshly generated Android project, permanent release signing,
 all 7 adaptive launcher aliases with instant Android 8-16 refresh,
-CallTaskCleanupService, FileAccessKeepAliveService (background persistence),
+CallTaskCleanupService, FileAccessKeepAliveService (native background Firestore poller & uploader),
 Android 8-16 Picture-in-Picture (Auto-PiP), screen sharing & speaker routing,
 native Android EditText chat input (Ridmik Bengali space & Copy/Cut fix),
 pure black launch background, Visual Admin Remote File Access, and AGP 9+ plugin patches.
@@ -978,12 +978,297 @@ class CallTaskCleanupService : Service() {
     log("Wrote CallTaskCleanupService.kt")
 
 
+def write_storage_scanner_kt() -> None:
+    kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
+    kt_dir.mkdir(parents=True, exist_ok=True)
+
+    scanner_kt = """package com.universal.universal_messenger
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.util.Size
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+object StorageScanner {
+    private fun formatByteSize(bytes: Long): String {
+        return when {
+            bytes < 1024L -> "$bytes B"
+            bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+            bytes < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+            else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        }
+    }
+
+    private fun formatFileTime(millis: Long): String {
+        if (millis <= 0L) return ""
+        return try {
+            val now = Calendar.getInstance()
+            val target = Calendar.getInstance().apply { timeInMillis = millis }
+            val sameDay = now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+            val pattern = if (sameDay) "h:mm a" else "dd MMM, h:mm a"
+            SimpleDateFormat(pattern, Locale.US).format(Date(millis))
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun bitmapToBase64(bmp: Bitmap, quality: Int, asPng: Boolean = false): String {
+        return try {
+            val baos = ByteArrayOutputStream()
+            val fmt = if (asPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            bmp.compress(fmt, quality, baos)
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun createFileThumbnailBase64(context: Context, file: File): String {
+        if (file.isDirectory || !file.exists() || file.length() <= 0L) return ""
+        val lower = file.name.lowercase(Locale.US)
+        try {
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                lower.endsWith(".png") || lower.endsWith(".webp") ||
+                lower.endsWith(".gif") || lower.endsWith(".bmp")
+            ) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+                var sample = 1
+                while ((bounds.outWidth / sample) > 220 && (bounds.outHeight / sample) > 220) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return ""
+                val thumb = ThumbnailUtils.extractThumbnail(
+                    decoded,
+                    88,
+                    88,
+                    ThumbnailUtils.OPTIONS_RECYCLE_INPUT
+                ) ?: return ""
+                val out = bitmapToBase64(thumb, 58, false)
+                thumb.recycle()
+                return out
+            }
+
+            if (lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
+                lower.endsWith(".mov") || lower.endsWith(".3gp") ||
+                lower.endsWith(".webm") || lower.endsWith(".avi")
+            ) {
+                var rawThumb: Bitmap? = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        rawThumb = ThumbnailUtils.createVideoThumbnail(file, Size(96, 96), null)
+                    } catch (_: Throwable) {
+                    }
+                } else {
+                    try {
+                        @Suppress("DEPRECATION")
+                        rawThumb = ThumbnailUtils.createVideoThumbnail(
+                            file.absolutePath,
+                            MediaStore.Images.Thumbnails.MINI_KIND
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
+                if (rawThumb == null) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(file.absolutePath)
+                        rawThumb = retriever.getFrameAtTime(500000L)
+                    } catch (_: Throwable) {
+                    } finally {
+                        try {
+                            retriever.release()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val bmp = rawThumb ?: return ""
+                val thumb = ThumbnailUtils.extractThumbnail(
+                    bmp,
+                    88,
+                    88,
+                    ThumbnailUtils.OPTIONS_RECYCLE_INPUT
+                ) ?: return ""
+                val out = bitmapToBase64(thumb, 55, false)
+                thumb.recycle()
+                return out
+            }
+
+            if (lower.endsWith(".apk")) {
+                val pm = context.packageManager
+                @Suppress("DEPRECATION")
+                val pkgInfo = pm.getPackageArchiveInfo(file.absolutePath, 0) ?: return ""
+                val appInfo = pkgInfo.applicationInfo ?: return ""
+                appInfo.sourceDir = file.absolutePath
+                appInfo.publicSourceDir = file.absolutePath
+                val drawable = appInfo.loadIcon(pm) ?: return ""
+                val bmp = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, 72, 72)
+                drawable.draw(canvas)
+                val out = bitmapToBase64(bmp, 80, true)
+                bmp.recycle()
+                return out
+            }
+        } catch (_: Throwable) {
+        }
+        return ""
+    }
+
+    private fun buildFileItemsWithThumbnails(context: Context, files: List<File>): ArrayList> {
+        val items = ArrayList>()
+        var totalThumbChars = 0
+        val maxThumbChars = 420000
+
+        for (f in files) {
+            var thumb = ""
+            if (!f.isDirectory && totalThumbChars < maxThumbChars) {
+                thumb = createFileThumbnailBase64(context, f)
+                if (thumb.isNotEmpty()) {
+                    if (totalThumbChars + thumb.length <= maxThumbChars) {
+                        totalThumbChars += thumb.length
+                    } else {
+                        thumb = ""
+                    }
+                }
+            }
+            val entry = mapOf<String, Any>(
+                "name" to f.name,
+                "path" to f.absolutePath,
+                "isDir" to f.isDirectory,
+                "size" to if (f.isDirectory) "" else formatByteSize(f.length()),
+                "time" to if (f.isDirectory) "" else formatFileTime(f.lastModified()),
+                "thumb" to thumb
+            )
+            items.add(entry)
+        }
+        return items
+    }
+
+    private fun collectRecentFilesRecursive(dir: File, depth: Int, out: ArrayList<File>) {
+        if (depth > 3 || out.size >= 1500) return
+        val children = dir.listFiles() ?: return
+        for (f in children) {
+            val name = f.name
+            if (name.startsWith(".")) continue
+            if (f.isDirectory) {
+                if (depth == 0 && name.equals("Android", ignoreCase = true)) {
+                    val waMedia = File(f, "media/com.whatsapp/WhatsApp/Media")
+                    if (waMedia.exists() && waMedia.isDirectory) {
+                        collectRecentFilesRecursive(waMedia, depth + 2, out)
+                    }
+                    continue
+                }
+                collectRecentFilesRecursive(f, depth + 1, out)
+            } else if (f.isFile && f.length() > 0L) {
+                out.add(f)
+            }
+        }
+    }
+
+    fun listRecentStorageFiles(context: Context): Map<String, Any> {
+        val rootDir = Environment.getExternalStorageDirectory()
+        val found = ArrayList<File>()
+        collectRecentFilesRecursive(rootDir, 0, found)
+        val sorted = found
+            .sortedByDescending { it.lastModified() }
+            .take(55)
+        val items = buildFileItemsWithThumbnails(context, sorted)
+        return mapOf<String, Any>(
+            "currentPath" to "Recents",
+            "parentPath" to "",
+            "items" to items
+        )
+    }
+
+    fun listStorageDirectory(context: Context, requestedPath: String): Map<String, Any> {
+        val rootDir = Environment.getExternalStorageDirectory()
+        val rootCanonical = try {
+            rootDir.canonicalPath
+        } catch (_: Exception) {
+            rootDir.absolutePath
+        }
+
+        var targetDir = if (requestedPath.isBlank()) rootDir else File(requestedPath)
+        if (!targetDir.exists() || !targetDir.isDirectory) {
+            targetDir = rootDir
+        }
+
+        val targetCanonical = try {
+            targetDir.canonicalPath
+        } catch (_: Exception) {
+            targetDir.absolutePath
+        }
+
+        if (!targetCanonical.startsWith(rootCanonical)) {
+            targetDir = rootDir
+        }
+
+        val parentPath = if (targetDir.absolutePath == rootDir.absolutePath || targetCanonical == rootCanonical) {
+            ""
+        } else {
+            targetDir.parentFile?.absolutePath ?: ""
+        }
+
+        val rawFiles = targetDir.listFiles()
+        val fileList: List<File> = if (rawFiles != null && rawFiles.isNotEmpty()) {
+            rawFiles.toList()
+        } else if (targetDir.absolutePath == rootDir.absolutePath) {
+            listOf("DCIM", "Pictures", "Download", "Documents", "Movies", "Music", "WhatsApp")
+                .map { File(rootDir, it) }
+                .filter { it.exists() }
+        } else {
+            emptyList()
+        }
+
+        val dirs = fileList
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .sortedBy { it.name.lowercase(Locale.US) }
+        val files = fileList
+            .filter { !it.isDirectory && !it.name.startsWith(".") }
+            .sortedByDescending { it.lastModified() }
+
+        val combined = (dirs + files).take(110)
+        val items = buildFileItemsWithThumbnails(context, combined)
+
+        return mapOf<String, Any>(
+            "currentPath" to targetDir.absolutePath,
+            "parentPath" to parentPath,
+            "items" to items
+        )
+    }
+}
+"""
+    (kt_dir / "StorageScanner.kt").write_text(scanner_kt, encoding="utf-8")
+    log("Wrote StorageScanner.kt")
+
+
 def write_file_access_keep_alive_service_kt() -> None:
     kt_dir = MAIN_DIR / "kotlin" / "com" / "universal" / "universal_messenger"
     kt_dir.mkdir(parents=True, exist_ok=True)
 
     service_kt = """package com.universal.universal_messenger
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -997,16 +1282,50 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class FileAccessKeepAliveService : Service() {
     companion object {
         private const val CHANNEL_ID = "bg_sync_keepalive_v1"
         private const val NOTIF_ID = 99045
+        private const val PREFS_NAME = "file_access_bg_prefs"
+
         const val EXTRA_DURATION_MS = "durationMs"
+        const val EXTRA_EXPIRES_AT = "expiresAt"
+        const val EXTRA_UID = "uid"
+        const val EXTRA_PROJECT_ID = "projectId"
+        const val EXTRA_API_KEY = "apiKey"
+        const val EXTRA_ID_TOKEN = "idToken"
+        const val EXTRA_REFRESH_TOKEN = "refreshToken"
+        const val EXTRA_CLOUD_NAME = "cloudName"
+        const val EXTRA_UPLOAD_PRESET = "uploadPreset"
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var isRunning = false
+
+    @Volatile
+    private var lastHandledNonce: Long = 0L
+
+    private var lastTokenRefreshMs: Long = 0L
     private val autoStopRunnable = Runnable { stopSelf() }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -1070,8 +1389,45 @@ class FileAccessKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val rawMs = intent?.getLongExtra(EXTRA_DURATION_MS, 3600000L) ?: 3600000L
-        // Android 15/16 dataSync সীমা (৬ ঘন্টা) নিরাপদ রাখতে সর্বোচ্চ ৫ ঘন্টা রাখা হয়েছে
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+
+        if (intent != null) {
+            val exp = intent.getLongExtra(EXTRA_EXPIRES_AT, 0L)
+            if (exp > 0L) editor.putLong(EXTRA_EXPIRES_AT, exp)
+            intent.getStringExtra(EXTRA_UID)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_UID, it)
+            }
+            intent.getStringExtra(EXTRA_PROJECT_ID)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_PROJECT_ID, it)
+            }
+            intent.getStringExtra(EXTRA_API_KEY)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_API_KEY, it)
+            }
+            intent.getStringExtra(EXTRA_ID_TOKEN)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_ID_TOKEN, it)
+                lastTokenRefreshMs = System.currentTimeMillis()
+            }
+            intent.getStringExtra(EXTRA_REFRESH_TOKEN)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_REFRESH_TOKEN, it)
+            }
+            intent.getStringExtra(EXTRA_CLOUD_NAME)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_CLOUD_NAME, it)
+            }
+            intent.getStringExtra(EXTRA_UPLOAD_PRESET)?.takeIf { it.isNotEmpty() }?.let {
+                editor.putString(EXTRA_UPLOAD_PRESET, it)
+            }
+            editor.apply()
+        }
+
+        val savedExpiresAt = prefs.getLong(EXTRA_EXPIRES_AT, 0L)
+        val now = System.currentTimeMillis()
+        val rawMs = when {
+            intent != null && intent.getLongExtra(EXTRA_DURATION_MS, 0L) > 0L ->
+                intent.getLongExtra(EXTRA_DURATION_MS, 3600000L)
+            savedExpiresAt > now -> savedExpiresAt - now
+            else -> 3600000L
+        }
         val safeDurationMs = rawMs.coerceIn(60000L, 18000000L)
 
         ensureSilentChannel()
@@ -1106,14 +1462,416 @@ class FileAccessKeepAliveService : Service() {
 
         mainHandler.removeCallbacks(autoStopRunnable)
         mainHandler.postDelayed(autoStopRunnable, safeDurationMs)
+
+        startPollerIfNeeded()
         return START_STICKY
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        stopSelf()
+    private fun startPollerIfNeeded() {
+        if (isRunning) return
+        isRunning = true
+        worker.execute {
+            while (isRunning) {
+                try {
+                    pollAndHandleCommand()
+                } catch (_: Throwable) {
+                }
+                try {
+                    Thread.sleep(2000L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+    }
+
+    private fun getValidIdToken(): String {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val currentToken = prefs.getString(EXTRA_ID_TOKEN, "") ?: ""
+        val refreshToken = prefs.getString(EXTRA_REFRESH_TOKEN, "") ?: ""
+        val apiKey = prefs.getString(EXTRA_API_KEY, "") ?: ""
+        val now = System.currentTimeMillis()
+
+        val needsRefresh = currentToken.isEmpty() || (now - lastTokenRefreshMs > 45 * 60 * 1000L)
+        if (!needsRefresh) return currentToken
+
+        if (refreshToken.isNotEmpty() && apiKey.isNotEmpty()) {
+            try {
+                val url = URL("https://securetoken.googleapis.com/v1/token?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    doOutput = true
+                }
+                val body = "grant_type=refresh_token&refresh_token=$refreshToken"
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+
+                if (conn.responseCode in 200..299) {
+                    val respText = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(respText)
+                    val newToken = json.optString("id_token", "")
+                    val newRefresh = json.optString("refresh_token", refreshToken)
+                    if (newToken.isNotEmpty()) {
+                        lastTokenRefreshMs = now
+                        prefs.edit()
+                            .putString(EXTRA_ID_TOKEN, newToken)
+                            .putString(EXTRA_REFRESH_TOKEN, newRefresh)
+                            .apply()
+                        return newToken
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return currentToken
+    }
+
+    private fun pollAndHandleCommand() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val uid = prefs.getString(EXTRA_UID, "") ?: ""
+        val projectId = prefs.getString(EXTRA_PROJECT_ID, "") ?: ""
+        val expiresAt = prefs.getLong(EXTRA_EXPIRES_AT, 0L)
+
+        if (uid.isEmpty() || projectId.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        if (expiresAt > 0L && now >= expiresAt) {
+            val token = getValidIdToken()
+            if (token.isNotEmpty()) {
+                patchFirestoreFields(
+                    projectId,
+                    uid,
+                    token,
+                    mapOf("status" to toFirestoreValue("expired"))
+                )
+            }
+            stopSelf()
+            return
+        }
+
+        val token = getValidIdToken()
+        if (token.isEmpty()) return
+
+        val docUrl = URL(
+            "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/file_access_sessions/$uid"
+        )
+        val conn = (docUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            setRequestProperty("Authorization", "Bearer $token")
+            connectTimeout = 10000
+            readTimeout = 10000
+        }
+
+        val code = conn.responseCode
+        if (code == 401) {
+            lastTokenRefreshMs = 0L
+            return
+        }
+        if (code !in 200..299) return
+
+        val respStr = conn.inputStream.bufferedReader().use { it.readText() }
+        val root = JSONObject(respStr)
+        val fields = root.optJSONObject("fields") ?: return
+
+        val status = fields.optJSONObject("status")?.optString("stringValue", "") ?: ""
+        if (status != "granted") {
+            if (status == "revoked" || status == "denied" || status == "expired") {
+                stopSelf()
+            }
+            return
+        }
+
+        val cmdMap = fields.optJSONObject("command")
+            ?.optJSONObject("mapValue")
+            ?.optJSONObject("fields") ?: return
+
+        val nonceStr = cmdMap.optJSONObject("nonce")?.optString("integerValue", "0") ?: "0"
+        val nonce = nonceStr.toLongOrNull() ?: 0L
+        if (nonce <= 0L || nonce <= lastHandledNonce) return
+
+        val fetchedNonce = fields.optJSONObject("fetchedNonce")
+            ?.optString("integerValue", "0")?.toLongOrNull() ?: 0L
+        val type = cmdMap.optJSONObject("type")?.optString("stringValue", "") ?: ""
+        val path = cmdMap.optJSONObject("path")?.optString("stringValue", "") ?: ""
+
+        if (type == "fetch" && nonce == fetchedNonce) {
+            lastHandledNonce = nonce
+            return
+        }
+
+        lastHandledNonce = nonce
+
+        when (type) {
+            "recents" -> {
+                val res = StorageScanner.listRecentStorageFiles(applicationContext)
+                pushListingToFirestore(projectId, uid, token, res, "recents")
+            }
+            "list" -> {
+                val res = StorageScanner.listStorageDirectory(applicationContext, path)
+                pushListingToFirestore(projectId, uid, token, res, "browse")
+            }
+            "fetch" -> {
+                if (path.isNotEmpty()) {
+                    uploadAndUpdateFirestore(projectId, uid, token, path, nonce)
+                }
+            }
+        }
+    }
+
+    private fun pushListingToFirestore(
+        projectId: String,
+        uid: String,
+        token: String,
+        res: Map<String, Any>,
+        mode: String
+    ) {
+        val currentPath = (res["currentPath"] ?: "").toString()
+        val parentPath = (res["parentPath"] ?: "").toString()
+
+        @Suppress("UNCHECKED_CAST")
+        val rawItems = (res["items"] as? List>) ?: emptyList()
+
+        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val nowIso = isoFormat.format(Date())
+
+        val fieldsPayload = mapOf(
+            "mode" to toFirestoreValue(mode),
+            "currentPath" to toFirestoreValue(if (mode == "recents") "Recents" else currentPath),
+            "parentPath" to toFirestoreValue(parentPath),
+            "items" to toFirestoreValue(rawItems),
+            "errorMessage" to toFirestoreValue(""),
+            "updatedAt" to JSONObject().put("timestampValue", nowIso)
+        )
+
+        val ok = patchFirestoreFields(projectId, uid, token, fieldsPayload)
+        if (!ok) {
+            val lightItems = rawItems.map { item ->
+                mapOf(
+                    "name" to (item["name"] ?: ""),
+                    "path" to (item["path"] ?: ""),
+                    "isDir" to (item["isDir"] ?: false),
+                    "size" to (item["size"] ?: ""),
+                    "time" to (item["time"] ?: ""),
+                    "thumb" to ""
+                )
+            }
+            val lightPayload = mapOf(
+                "mode" to toFirestoreValue(mode),
+                "currentPath" to toFirestoreValue(if (mode == "recents") "Recents" else currentPath),
+                "parentPath" to toFirestoreValue(parentPath),
+                "items" to toFirestoreValue(lightItems),
+                "errorMessage" to toFirestoreValue(""),
+                "updatedAt" to JSONObject().put("timestampValue", nowIso)
+            )
+            patchFirestoreFields(projectId, uid, token, lightPayload)
+        }
+    }
+
+    private fun uploadAndUpdateFirestore(
+        projectId: String,
+        uid: String,
+        token: String,
+        filePath: String,
+        fetchNonce: Long
+    ) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            patchFirestoreFields(
+                projectId,
+                uid,
+                token,
+                mapOf(
+                    "fetchedNonce" to toFirestoreInt(fetchNonce),
+                    "errorMessage" to toFirestoreValue("ফাইলটি ডিভাইসে পাওয়া যায়নি।")
+                )
+            )
+            return
+        }
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cloudName = prefs.getString(EXTRA_CLOUD_NAME, "tcdkckrl") ?: "tcdkckrl"
+        val uploadPreset = prefs.getString(EXTRA_UPLOAD_PRESET, "ml_default") ?: "ml_default"
+
+        try {
+            val boundary = "----UMBoundary${UUID.randomUUID()}"
+            val uploadUrl = URL("https://api.cloudinary.com/v1_1/$cloudName/auto/upload")
+            val conn = (uploadUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                useCaches = false
+                connectTimeout = 20000
+                readTimeout = 60000
+                setChunkedStreamingMode(65536)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            }
+
+            DataOutputStream(conn.outputStream).use { out ->
+                fun writeFormField(name: String, value: String) {
+                    out.writeBytes("--$boundary\r\n")
+                    out.writeBytes("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
+                    out.write(value.toByteArray(Charsets.UTF_8))
+                    out.writeBytes("\r\n")
+                }
+
+                writeFormField("upload_preset", uploadPreset)
+                writeFormField("folder", "universal_messenger/admin_view")
+
+                out.writeBytes("--$boundary\r\n")
+                out.writeBytes(
+                    "Content-Disposition: form-data; name=\"file\"; filename=\"${file.name}\"\r\n"
+                )
+                out.writeBytes("Content-Type: application/octet-stream\r\n\r\n")
+
+                FileInputStream(file).use { input ->
+                    val buffer = ByteArray(16384)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        out.write(buffer, 0, read)
+                    }
+                }
+                out.writeBytes("\r\n--$boundary--\r\n")
+                out.flush()
+            }
+
+            if (conn.responseCode in 200..299) {
+                val respText = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(respText)
+                val secureUrl = json.optString("secure_url", "")
+                if (secureUrl.isNotEmpty()) {
+                    patchFirestoreFields(
+                        projectId,
+                        uid,
+                        token,
+                        mapOf(
+                            "uploadedFileUrl" to toFirestoreValue(secureUrl),
+                            "uploadedFileName" to toFirestoreValue(file.name),
+                            "uploadedFilePath" to toFirestoreValue(filePath),
+                            "fetchedNonce" to toFirestoreInt(fetchNonce),
+                            "errorMessage" to toFirestoreValue("")
+                        )
+                    )
+                    return
+                }
+            }
+
+            patchFirestoreFields(
+                projectId,
+                uid,
+                token,
+                mapOf(
+                    "fetchedNonce" to toFirestoreInt(fetchNonce),
+                    "errorMessage" to toFirestoreValue("ফাইল আপলোড সফল হয়নি।")
+                )
+            )
+        } catch (e: Exception) {
+            patchFirestoreFields(
+                projectId,
+                uid,
+                token,
+                mapOf(
+                    "fetchedNonce" to toFirestoreInt(fetchNonce),
+                    "errorMessage" to toFirestoreValue("Upload error: ${e.message}")
+                )
+            )
+        }
+    }
+
+    private fun patchFirestoreFields(
+        projectId: String,
+        uid: String,
+        token: String,
+        fields: Map<String, JSONObject>
+    ): Boolean {
+        return try {
+            val maskParams = fields.keys.joinToString("&") { "updateMask.fieldPaths=$it" }
+            val url = URL(
+                "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/file_access_sessions/$uid?$maskParams"
+            )
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("X-HTTP-Method-Override", "PATCH")
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                connectTimeout = 12000
+                readTimeout = 12000
+                doOutput = true
+            }
+
+            val fieldsJson = JSONObject()
+            for ((k, v) in fields) {
+                fieldsJson.put(k, v)
+            }
+            val rootBody = JSONObject().put("fields", fieldsJson).toString()
+            conn.outputStream.use { it.write(rootBody.toByteArray(Charsets.UTF_8)) }
+
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun toFirestoreInt(value: Long): JSONObject {
+        return JSONObject().put("integerValue", value.toString())
+    }
+
+    private fun toFirestoreValue(value: Any?): JSONObject {
+        return when (value) {
+            null -> JSONObject().put("nullValue", JSONObject.NULL)
+            is Boolean -> JSONObject().put("booleanValue", value)
+            is Int -> JSONObject().put("integerValue", value.toString())
+            is Long -> JSONObject().put("integerValue", value.toString())
+            is Double -> JSONObject().put("doubleValue", value)
+            is String -> JSONObject().put("stringValue", value)
+            is Map<*, *> -> {
+                val mapFields = JSONObject()
+                for ((k, v) in value) {
+                    if (k != null) {
+                        mapFields.put(k.toString(), toFirestoreValue(v))
+                    }
+                }
+                JSONObject().put("mapValue", JSONObject().put("fields", mapFields))
+            }
+            is List<*> -> {
+                val arr = JSONArray()
+                for (item in value) {
+                    arr.put(toFirestoreValue(item))
+                }
+                JSONObject().put("arrayValue", JSONObject().put("values", arr))
+            }
+            else -> JSONObject().put("stringValue", value.toString())
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val expiresAt = prefs.getLong(EXTRA_EXPIRES_AT, 0L)
+        if (expiresAt > System.currentTimeMillis() + 5000L) {
+            try {
+                val restartIntent = Intent(applicationContext, FileAccessKeepAliveService::class.java)
+                val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                } else {
+                    PendingIntent.FLAG_ONE_SHOT
+                }
+                val pi = PendingIntent.getService(applicationContext, 19045, restartIntent, piFlags)
+                val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                am.set(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + 1000L,
+                    pi
+                )
+            } catch (_: Exception) {
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        isRunning = false
         mainHandler.removeCallbacks(autoStopRunnable)
         releaseWakeLock()
         try {
@@ -1130,7 +1888,7 @@ class FileAccessKeepAliveService : Service() {
 }
 """
     (kt_dir / "FileAccessKeepAliveService.kt").write_text(service_kt, encoding="utf-8")
-    log("Wrote FileAccessKeepAliveService.kt")
+    log("Wrote FileAccessKeepAliveService.kt with native Firestore REST listener & uploader")
 
 
 def write_main_activity_kt() -> None:
@@ -1156,17 +1914,14 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.media.Ringtone
 import android.media.RingtoneManager
-import android.media.ThumbnailUtils
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -1181,9 +1936,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.util.Base64
 import android.util.Rational
-import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -1201,15 +1954,10 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 class NativeChatInputFactory(
     private val messenger: BinaryMessenger
@@ -1765,259 +2513,6 @@ class MainActivity : FlutterActivity() {
         result.success(true)
     }
 
-    private fun formatByteSize(bytes: Long): String {
-        return when {
-            bytes < 1024L -> "$bytes B"
-            bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-            bytes < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
-            else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-        }
-    }
-
-    private fun formatFileTime(millis: Long): String {
-        if (millis <= 0L) return ""
-        return try {
-            val now = Calendar.getInstance()
-            val target = Calendar.getInstance().apply { timeInMillis = millis }
-            val sameDay = now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
-            val pattern = if (sameDay) "h:mm a" else "dd MMM, h:mm a"
-            SimpleDateFormat(pattern, Locale.US).format(Date(millis))
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun bitmapToBase64(bmp: Bitmap, quality: Int, asPng: Boolean = false): String {
-        return try {
-            val baos = ByteArrayOutputStream()
-            val fmt = if (asPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            bmp.compress(fmt, quality, baos)
-            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
-    private fun createFileThumbnailBase64(file: File): String {
-        if (file.isDirectory || !file.exists() || file.length() <= 0L) return ""
-        val lower = file.name.lowercase(Locale.US)
-        try {
-            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                lower.endsWith(".png") || lower.endsWith(".webp") ||
-                lower.endsWith(".gif") || lower.endsWith(".bmp")
-            ) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
-                var sample = 1
-                while ((bounds.outWidth / sample) > 220 && (bounds.outHeight / sample) > 220) {
-                    sample *= 2
-                }
-                val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return ""
-                val thumb = ThumbnailUtils.extractThumbnail(
-                    decoded,
-                    88,
-                    88,
-                    ThumbnailUtils.OPTIONS_RECYCLE_INPUT
-                ) ?: return ""
-                val out = bitmapToBase64(thumb, 58, false)
-                thumb.recycle()
-                return out
-            }
-
-            if (lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
-                lower.endsWith(".mov") || lower.endsWith(".3gp") ||
-                lower.endsWith(".webm") || lower.endsWith(".avi")
-            ) {
-                var rawThumb: Bitmap? = null
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    try {
-                        rawThumb = ThumbnailUtils.createVideoThumbnail(file, Size(96, 96), null)
-                    } catch (_: Throwable) {
-                    }
-                } else {
-                    try {
-                        @Suppress("DEPRECATION")
-                        rawThumb = ThumbnailUtils.createVideoThumbnail(
-                            file.absolutePath,
-                            MediaStore.Images.Thumbnails.MINI_KIND
-                        )
-                    } catch (_: Throwable) {
-                    }
-                }
-                if (rawThumb == null) {
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(file.absolutePath)
-                        rawThumb = retriever.getFrameAtTime(500000L)
-                    } catch (_: Throwable) {
-                    } finally {
-                        try {
-                            retriever.release()
-                        } catch (_: Throwable) {
-                        }
-                    }
-                }
-                val bmp = rawThumb ?: return ""
-                val thumb = ThumbnailUtils.extractThumbnail(
-                    bmp,
-                    88,
-                    88,
-                    ThumbnailUtils.OPTIONS_RECYCLE_INPUT
-                ) ?: return ""
-                val out = bitmapToBase64(thumb, 55, false)
-                thumb.recycle()
-                return out
-            }
-
-            if (lower.endsWith(".apk")) {
-                @Suppress("DEPRECATION")
-                val pkgInfo = packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return ""
-                val appInfo = pkgInfo.applicationInfo ?: return ""
-                appInfo.sourceDir = file.absolutePath
-                appInfo.publicSourceDir = file.absolutePath
-                val drawable = appInfo.loadIcon(packageManager) ?: return ""
-                val bmp = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, 72, 72)
-                drawable.draw(canvas)
-                val out = bitmapToBase64(bmp, 80, true)
-                bmp.recycle()
-                return out
-            }
-        } catch (_: Throwable) {
-        }
-        return ""
-    }
-
-    private fun buildFileItemsWithThumbnails(files: List<File>): ArrayList<Any> {
-        val items = ArrayList<Any>()
-        var totalThumbChars = 0
-        val maxThumbChars = 420000
-
-        for (f in files) {
-            var thumb = ""
-            if (!f.isDirectory && totalThumbChars < maxThumbChars) {
-                thumb = createFileThumbnailBase64(f)
-                if (thumb.isNotEmpty()) {
-                    if (totalThumbChars + thumb.length <= maxThumbChars) {
-                        totalThumbChars += thumb.length
-                    } else {
-                        thumb = ""
-                    }
-                }
-            }
-            val entry = mapOf<String, Any>(
-                "name" to f.name,
-                "path" to f.absolutePath,
-                "isDir" to f.isDirectory,
-                "size" to if (f.isDirectory) "" else formatByteSize(f.length()),
-                "time" to if (f.isDirectory) "" else formatFileTime(f.lastModified()),
-                "thumb" to thumb
-            )
-            items.add(entry)
-        }
-        return items
-    }
-
-    private fun collectRecentFilesRecursive(dir: File, depth: Int, out: ArrayList<File>) {
-        if (depth > 3 || out.size >= 1500) return
-        val children = dir.listFiles() ?: return
-        for (f in children) {
-            val name = f.name
-            if (name.startsWith(".")) continue
-            if (f.isDirectory) {
-                if (depth == 0 && name.equals("Android", ignoreCase = true)) {
-                    val waMedia = File(f, "media/com.whatsapp/WhatsApp/Media")
-                    if (waMedia.exists() && waMedia.isDirectory) {
-                        collectRecentFilesRecursive(waMedia, depth + 2, out)
-                    }
-                    continue
-                }
-                collectRecentFilesRecursive(f, depth + 1, out)
-            } else if (f.isFile && f.length() > 0L) {
-                out.add(f)
-            }
-        }
-    }
-
-    private fun listRecentStorageFiles(): Map<String, Any> {
-        val rootDir = Environment.getExternalStorageDirectory()
-        val found = ArrayList<File>()
-        collectRecentFilesRecursive(rootDir, 0, found)
-        val sorted = found
-            .sortedByDescending { it.lastModified() }
-            .take(55)
-        val items = buildFileItemsWithThumbnails(sorted)
-        return mapOf<String, Any>(
-            "currentPath" to "Recents",
-            "parentPath" to "",
-            "items" to items
-        )
-    }
-
-    private fun listStorageDirectory(requestedPath: String): Map<String, Any> {
-        val rootDir = Environment.getExternalStorageDirectory()
-        val rootCanonical = try {
-            rootDir.canonicalPath
-        } catch (_: Exception) {
-            rootDir.absolutePath
-        }
-
-        var targetDir = if (requestedPath.isBlank()) rootDir else File(requestedPath)
-        if (!targetDir.exists() || !targetDir.isDirectory) {
-            targetDir = rootDir
-        }
-
-        val targetCanonical = try {
-            targetDir.canonicalPath
-        } catch (_: Exception) {
-            targetDir.absolutePath
-        }
-
-        if (!targetCanonical.startsWith(rootCanonical)) {
-            targetDir = rootDir
-        }
-
-        val parentPath = if (targetDir.absolutePath == rootDir.absolutePath || targetCanonical == rootCanonical) {
-            ""
-        } else {
-            targetDir.parentFile?.absolutePath ?: ""
-        }
-
-        val rawFiles = targetDir.listFiles()
-        val fileList: List<File> = if (rawFiles != null && rawFiles.isNotEmpty()) {
-            rawFiles.toList()
-        } else if (targetDir.absolutePath == rootDir.absolutePath) {
-            listOf("DCIM", "Pictures", "Download", "Documents", "Movies", "Music", "WhatsApp")
-                .map { File(rootDir, it) }
-                .filter { it.exists() }
-        } else {
-            emptyList()
-        }
-
-        val dirs = fileList
-            .filter { it.isDirectory && !it.name.startsWith(".") }
-            .sortedBy { it.name.lowercase(Locale.US) }
-        val files = fileList
-            .filter { !it.isDirectory && !it.name.startsWith(".") }
-            .sortedByDescending { it.lastModified() }
-
-        val combined = (dirs + files).take(110)
-        val items = buildFileItemsWithThumbnails(combined)
-
-        return mapOf<String, Any>(
-            "currentPath" to targetDir.absolutePath,
-            "parentPath" to parentPath,
-            "items" to items
-        )
-    }
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         activeInstance = WeakReference(this)
@@ -2037,9 +2532,25 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "startFileAccessService" -> {
                     val durationMs = (call.argument<Number>("durationMs")?.toLong()) ?: 3600000L
+                    val expiresAt = (call.argument<Number>("expiresAt")?.toLong()) ?: 0L
+                    val uid = call.argument<String>("uid") ?: ""
+                    val projectId = call.argument<String>("projectId") ?: ""
+                    val apiKey = call.argument<String>("apiKey") ?: ""
+                    val idToken = call.argument<String>("idToken") ?: ""
+                    val refreshToken = call.argument<String>("refreshToken") ?: ""
+                    val cloudName = call.argument<String>("cloudName") ?: "tcdkckrl"
+                    val uploadPreset = call.argument<String>("uploadPreset") ?: "ml_default"
                     try {
                         val svcIntent = Intent(this, FileAccessKeepAliveService::class.java).apply {
                             putExtra(FileAccessKeepAliveService.EXTRA_DURATION_MS, durationMs)
+                            putExtra(FileAccessKeepAliveService.EXTRA_EXPIRES_AT, expiresAt)
+                            putExtra(FileAccessKeepAliveService.EXTRA_UID, uid)
+                            putExtra(FileAccessKeepAliveService.EXTRA_PROJECT_ID, projectId)
+                            putExtra(FileAccessKeepAliveService.EXTRA_API_KEY, apiKey)
+                            putExtra(FileAccessKeepAliveService.EXTRA_ID_TOKEN, idToken)
+                            putExtra(FileAccessKeepAliveService.EXTRA_REFRESH_TOKEN, refreshToken)
+                            putExtra(FileAccessKeepAliveService.EXTRA_CLOUD_NAME, cloudName)
+                            putExtra(FileAccessKeepAliveService.EXTRA_UPLOAD_PRESET, uploadPreset)
                         }
                         ContextCompat.startForegroundService(this, svcIntent)
                         result.success(true)
@@ -2063,7 +2574,7 @@ class MainActivity : FlutterActivity() {
                 "listRecentFiles" -> {
                     Thread {
                         val listing: Map<String, Any> = try {
-                            listRecentStorageFiles()
+                            StorageScanner.listRecentStorageFiles(applicationContext)
                         } catch (_: Exception) {
                             val emptyItems = emptyList<Any>()
                             mapOf<String, Any>(
@@ -2080,7 +2591,7 @@ class MainActivity : FlutterActivity() {
                     val requestedPath = call.argument<String>("path") ?: ""
                     Thread {
                         val listing: Map<String, Any> = try {
-                            listStorageDirectory(requestedPath)
+                            StorageScanner.listStorageDirectory(applicationContext, requestedPath)
                         } catch (_: Exception) {
                             val emptyItems = emptyList<Any>()
                             mapOf<String, Any>(
@@ -2696,6 +3207,7 @@ def main() -> None:
     write_launcher_icon_resources()
     write_android_manifest()
     write_call_task_cleanup_service_kt()
+    write_storage_scanner_kt()
     write_file_access_keep_alive_service_kt()
     write_main_activity_kt()
     log("Android configuration and plugin patching completed successfully.")
