@@ -1637,7 +1637,7 @@ class FileAccessKeepAliveService : Service() {
 
         val ok = patchFirestoreFields(projectId, uid, token, fieldsPayload)
         if (!ok) {
-            val lightItems = ArrayList>()
+            val lightItems = ArrayList<Any>()
             for (entry in rawItems) {
                 val item = entry as? Map<*, *> ?: continue
                 lightItems.add(
