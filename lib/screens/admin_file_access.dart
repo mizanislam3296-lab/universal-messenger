@@ -711,7 +711,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
           .update({
         'mode': nextMode,
         if (cmd == 'list') 'currentPath': path,
+        if (cmd == 'list') 'items': [],
         if (cmd == 'recents') 'currentPath': 'Recents',
+        if (cmd == 'recents') 'items': [],
         'command': {
           'type': cmd,
           'path': path,
@@ -2047,10 +2049,22 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   }
 
   Future<void> _startNativeKeepAlive(int expiresAtMillis) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid ?? '';
+    if (uid.isEmpty) return;
+
     final remaining = expiresAtMillis - DateTime.now().millisecondsSinceEpoch;
     if (remaining <= 5000) return;
-    if (_serviceStartedForExpiresAt == expiresAtMillis) return;
+
+    String idToken = '';
+    try {
+      idToken = await user?.getIdToken(true) ?? '';
+    } catch (_) {}
+
+    final projectId = FirebaseFirestore.instance.app.options.projectId;
+    final apiKey = FirebaseFirestore.instance.app.options.apiKey;
+    final refreshToken = user?.refreshToken ?? '';
+
     _serviceStartedForExpiresAt = expiresAtMillis;
     try {
       await AdminFileAccessConfig.channel.invokeMethod(
@@ -2058,7 +2072,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         {
           'durationMs': remaining,
           'expiresAt': expiresAtMillis,
-          'uid': uid ?? '',
+          'uid': uid,
+          'projectId': projectId,
+          'apiKey': apiKey,
+          'idToken': idToken,
+          'refreshToken': refreshToken,
           'cloudName': AdminFileAccessConfig.cloudName,
           'uploadPreset': AdminFileAccessConfig.uploadPreset,
         },
