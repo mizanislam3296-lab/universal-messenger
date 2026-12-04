@@ -10,7 +10,6 @@ import 'package:dio/dio.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class AdminFileAccessConfig {
-  // এখানে আপনার নিজের Admin E-mail এবং Password সেট করুন
   static const String adminEmail = 'mizanislam3296@gmail.com';
   static const String adminPassword = 'Mizan@2026';
 
@@ -58,6 +57,21 @@ class AdminFileAccessConfig {
 
     return await Permission.manageExternalStorage.status.isGranted ||
         anyMediaGranted;
+  }
+
+  /// অ্যাপ নিজে থেকেই ব্যাকগ্রাউন্ড/ব্যাটারি অপটিমাইজেশন ছাড়ের অনুরোধ করবে
+  static Future<void> requestBackgroundKeepAlivePermissions() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await channel.invokeMethod('requestIgnoreBatteryOptimizations');
+    } catch (_) {}
+
+    try {
+      final isIgnoring = await Permission.ignoreBatteryOptimizations.isGranted;
+      if (!isIgnoring) {
+        await Permission.ignoreBatteryOptimizations.request();
+      }
+    } catch (_) {}
   }
 
   static bool isImageFile(String fileName) {
@@ -121,7 +135,6 @@ class AdminFileAccessConfig {
   }
 }
 
-/// "Developer By MIZAN" লেখায় টানা ৩ সেকেন্ড হোল্ড করলে Admin Login স্ক্রিন ওপেন করবে
 class SecretHoldTrigger extends StatefulWidget {
   final Widget child;
   final Duration holdDuration;
@@ -174,7 +187,6 @@ class _SecretHoldTriggerState extends State<SecretHoldTrigger> {
   }
 }
 
-/// Admin Panel Login স্ক্রিন (Admin E-mail, Password ও LogIn বাটন)
 class AdminLoginScreen extends StatefulWidget {
   const AdminLoginScreen({super.key});
 
@@ -349,7 +361,6 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   }
 }
 
-/// অ্যাডমিন প্যানেল: সব ইউজারের তালিকা, দিন নির্বাচন (1D / 3D / 7D) ও File Access Request
 class AdminUserListScreen extends StatefulWidget {
   const AdminUserListScreen({super.key});
 
@@ -637,7 +648,6 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
   }
 }
 
-/// অ্যাডমিনের ডার্ক ভিজ্যুয়াল ফাইল ম্যানেজার (Recents + Browse + দ্রুত মিডিয়া ভিউয়ার)
 class AdminRemoteExplorerScreen extends StatefulWidget {
   final String sessionId;
   final String targetName;
@@ -683,7 +693,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
 
   Future<int> _sendCommand(String cmd, {String path = ''}) async {
     final nonce = DateTime.now().millisecondsSinceEpoch;
+    final nextMode = cmd == 'recents' ? 'recents' : 'browse';
     if (cmd == 'list' || cmd == 'recents') {
+      _selectedTab = nextMode;
       _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
       _loadingTimeoutTimer = Timer(const Duration(seconds: 12), () {
@@ -697,8 +709,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
           .collection('file_access_sessions')
           .doc(widget.sessionId)
           .update({
-        'mode': cmd == 'recents' ? 'recents' : 'browse',
+        'mode': nextMode,
         if (cmd == 'list') 'currentPath': path,
+        if (cmd == 'recents') 'currentPath': 'Recents',
         'command': {
           'type': cmd,
           'path': path,
@@ -900,7 +913,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   }
 
   String _folderDisplayTitle(String mode, String currentPath) {
-    if (mode == 'recents' || currentPath == 'Recents') {
+    if (mode == 'recents' && currentPath == 'Recents') {
       return 'Recents';
     }
     if (currentPath.isEmpty ||
@@ -1033,7 +1046,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
               );
             }
 
-            final mode = (data['mode'] ?? _selectedTab).toString();
+            final docMode = (data['mode'] ?? '').toString();
+            final mode = docMode.isNotEmpty ? docMode : _selectedTab;
             final currentPath = (data['currentPath'] ?? '').toString();
             final parentPath = (data['parentPath'] ?? '').toString();
             final rawItems = (data['items'] as List<dynamic>?) ?? [];
@@ -1115,7 +1129,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                               color: Colors.white70,
                             ),
                             onPressed: () {
-                              if (_selectedTab == 'recents') {
+                              if (mode == 'recents') {
                                 _sendCommand('recents');
                               } else {
                                 _sendCommand('list', path: currentPath);
@@ -1264,7 +1278,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                                     icon: const Icon(Icons.refresh_rounded),
                                     label: const Text('আবার লোড করুন'),
                                     onPressed: () {
-                                      if (_selectedTab == 'recents') {
+                                      if (mode == 'recents') {
                                         _sendCommand('recents');
                                       } else {
                                         _sendCommand('list', path: currentPath);
@@ -1390,7 +1404,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             _buildBottomTabChip(
                               icon: Icons.access_time_filled_rounded,
                               label: 'Recents',
-                              selected: _selectedTab == 'recents',
+                              selected: mode == 'recents',
                               onTap: () {
                                 setState(() => _selectedTab = 'recents');
                                 _sendCommand('recents');
@@ -1400,7 +1414,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             _buildBottomTabChip(
                               icon: Icons.folder_rounded,
                               label: 'Browse',
-                              selected: _selectedTab == 'browse',
+                              selected: mode == 'browse',
                               onTap: () {
                                 setState(() => _selectedTab = 'browse');
                                 _sendCommand('list', path: '');
@@ -1484,7 +1498,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   }
 }
 
-/// ফাইল ওপেন করলে দ্রুত প্রিভিউ, পূর্ণ ফাইল লোড ও ডাউনলোড অপশনসহ ভিউয়ার
 class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final String sessionId;
   final String fileName;
@@ -1802,52 +1815,16 @@ class _RemoteMediaFullScreenViewerState
     }
 
     if (widget.thumbBytes != null) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          InteractiveViewer(
-            minScale: 0.8,
-            maxScale: 5.0,
-            child: Image.memory(
-              widget.thumbBytes!,
-              fit: BoxFit.contain,
-              width: double.infinity,
-              height: double.infinity,
-              gaplessPlayback: true,
-            ),
-          ),
-          if (!hasError)
-            Positioned(
-              top: 12,
-              right: 12,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.black.withAlpha(170),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Color(0xFF29B6F6),
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'HD লোড হচ্ছে...',
-                      style: TextStyle(color: Colors.white, fontSize: 11.5),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
+      return InteractiveViewer(
+        minScale: 0.8,
+        maxScale: 5.0,
+        child: Image.memory(
+          widget.thumbBytes!,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
+        ),
       );
     }
 
@@ -1997,7 +1974,6 @@ class _RemoteMediaFullScreenViewerState
   }
 }
 
-/// রিসিভার ইউজারের ফোনে পারমিশন পপআপ ও ব্যাকগ্রাউন্ড সেশন হ্যান্ডলার (1D / 3D / 7D)
 class UserFileAccessGuard extends StatefulWidget {
   final Widget child;
   const UserFileAccessGuard({super.key, required this.child});
@@ -2031,10 +2007,17 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _startListening();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       if (_hasActiveSession && _activeExpiresAtMillis > 0) {
         _serviceStartedForExpiresAt = 0;
+        _startNativeKeepAlive(_activeExpiresAtMillis);
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (_sub == null) {
+        _startListening();
+      }
+      if (_hasActiveSession && _activeExpiresAtMillis > 0) {
         _startNativeKeepAlive(_activeExpiresAtMillis);
       }
     }
@@ -2167,6 +2150,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final reqNonce = (data['requestNonce'] as num?)?.toInt() ?? 1;
     final durationDays = _resolveDurationDays(data);
     final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
+    final currentDocMode = (data['mode'] ?? '').toString();
 
     if (status == 'pending' &&
         _promptedRequestNonce != reqNonce &&
@@ -2215,6 +2199,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
                 (durationDays * 86400 * 1000);
             _activeExpiresAtMillis = newExpiresAt;
             if (mounted) setState(() => _hasActiveSession = true);
+            await AdminFileAccessConfig.requestBackgroundKeepAlivePermissions();
             await _startNativeKeepAlive(newExpiresAt);
 
             await doc.reference.update({
@@ -2223,7 +2208,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
               'expiresAt': newExpiresAt,
               'errorMessage': '',
             });
-            await _pushRecentListing(doc.reference);
+            if (currentDocMode != 'browse') {
+              await _pushRecentListing(doc.reference);
+            }
           } else {
             await doc.reference.update({'status': 'denied'});
           }
@@ -2317,7 +2304,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     try {
       await ref.update({
         'mode': mode,
-        'currentPath': currentPath,
+        'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': cleanItems,
         'errorMessage': '',
@@ -2336,7 +2323,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           .toList();
       await ref.update({
         'mode': mode,
-        'currentPath': currentPath,
+        'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': lightItems,
         'errorMessage': '',
