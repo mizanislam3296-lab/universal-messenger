@@ -10,6 +10,7 @@ import 'package:universal_messenger/screens/verify_email_screen.dart';
 import 'package:universal_messenger/screens/home_screen.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
 import 'package:universal_messenger/screens/admin_file_access.dart';
+import 'package:universal_messenger/theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -39,37 +40,29 @@ class UniversalMessengerApp extends StatelessWidget {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: AppSettingsController.themeMode,
       builder: (context, mode, _) {
-        return ValueListenableBuilder<Color>(
-          valueListenable: AppSettingsController.appThemeColor,
-          builder: (context, seedColor, __) {
-            final bengaliFontFamily = GoogleFonts.notoSansBengali().fontFamily;
-            final lightTheme = ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: seedColor,
-                brightness: Brightness.light,
-              ),
-              fontFamily: bengaliFontFamily,
-              useMaterial3: true,
-            );
-            final darkTheme = ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: seedColor,
-                brightness: Brightness.dark,
-              ),
-              fontFamily: bengaliFontFamily,
-              useMaterial3: true,
-            );
+        final bengaliFontFamily = GoogleFonts.notoSansBengali().fontFamily;
+        final baseLight = AppTheme.lightTheme;
+        final baseDark = AppTheme.darkTheme;
 
-            return MaterialApp(
-              navigatorKey: navigatorKey,
-              title: 'Universal Messenger',
-              debugShowCheckedModeBanner: false,
-              themeMode: mode,
-              theme: lightTheme,
-              darkTheme: darkTheme,
-              home: const _LaunchSplashWrapper(child: AuthGate()),
-            );
-          },
+        final lightTheme = baseLight.copyWith(
+          textTheme: baseLight.textTheme.apply(fontFamily: bengaliFontFamily),
+          primaryTextTheme:
+              baseLight.primaryTextTheme.apply(fontFamily: bengaliFontFamily),
+        );
+        final darkTheme = baseDark.copyWith(
+          textTheme: baseDark.textTheme.apply(fontFamily: bengaliFontFamily),
+          primaryTextTheme:
+              baseDark.primaryTextTheme.apply(fontFamily: bengaliFontFamily),
+        );
+
+        return MaterialApp(
+          navigatorKey: navigatorKey,
+          title: 'Universal Messenger',
+          debugShowCheckedModeBanner: false,
+          themeMode: mode,
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          home: const _LaunchSplashWrapper(child: AuthGate()),
         );
       },
     );
