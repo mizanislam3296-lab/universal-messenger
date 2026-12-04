@@ -133,6 +133,30 @@ class AdminFileAccessConfig {
     final ss = secs.toString().padLeft(2, '0');
     return '$mm:$ss';
   }
+
+  static bool isSessionUserOnline(
+    Map<String, dynamic>? sess, {
+    Map<String, dynamic>? userDoc,
+    int? nowMs,
+  }) {
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    if (sess != null && sess['userActive'] == true) {
+      final int lastSeen = (sess['userLastSeen'] as num?)?.toInt() ?? 0;
+      if (lastSeen == 0 || (now - lastSeen).abs() < 120000) {
+        return true;
+      }
+    }
+    if (userDoc != null && userDoc['isOnline'] == true) {
+      final ts = userDoc['lastSeen'];
+      if (ts is Timestamp) {
+        final diffSec = DateTime.now().difference(ts.toDate()).inSeconds;
+        if (diffSec >= -30 && diffSec <= 40) return true;
+      } else {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 class SecretHoldTrigger extends StatefulWidget {
@@ -231,7 +255,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const primaryColor = Color(0xFF075E54);
+    const primaryColor = Color(0xFF005CE6);
 
     return Scaffold(
       appBar: AppBar(
@@ -375,7 +399,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
   @override
   void initState() {
     super.initState();
-    _uiTickTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _uiTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -468,7 +492,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      selectedColor: const Color(0xFF075E54),
+      selectedColor: const Color(0xFF005CE6),
       labelStyle: TextStyle(
         color: selected ? Colors.white : null,
         fontWeight: FontWeight.w700,
@@ -485,7 +509,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Admin • Remote File Access'),
-        backgroundColor: const Color(0xFF075E54),
+        backgroundColor: const Color(0xFF005CE6),
         foregroundColor: Colors.white,
       ),
       body: Column(
@@ -493,7 +517,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            color: const Color(0xFF075E54).withAlpha(24),
+            color: const Color(0xFF005CE6).withAlpha(24),
             child: Row(
               children: [
                 const Text(
@@ -558,17 +582,23 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                     users.sort((a, b) {
                       final sa = sessionMap[a.id] as Map<String, dynamic>?;
                       final sb = sessionMap[b.id] as Map<String, dynamic>?;
+                      final ua = a.data() as Map<String, dynamic>?;
+                      final ub = b.data() as Map<String, dynamic>?;
                       final aLive = (sa?['status'] == 'granted') &&
                           (((sa?['expiresAt'] as num?)?.toInt() ?? 0) > now);
                       final bLive = (sb?['status'] == 'granted') &&
                           (((sb?['expiresAt'] as num?)?.toInt() ?? 0) > now);
                       if (aLive != bLive) return aLive ? -1 : 1;
-                      final aOnline = (sa?['userActive'] == true) &&
-                          (now - ((sa?['userLastSeen'] as num?)?.toInt() ?? 0) <
-                              35000);
-                      final bOnline = (sb?['userActive'] == true) &&
-                          (now - ((sb?['userLastSeen'] as num?)?.toInt() ?? 0) <
-                              35000);
+                      final aOnline = AdminFileAccessConfig.isSessionUserOnline(
+                        sa,
+                        userDoc: ua,
+                        nowMs: now,
+                      );
+                      final bOnline = AdminFileAccessConfig.isSessionUserOnline(
+                        sb,
+                        userDoc: ub,
+                        nowMs: now,
+                      );
                       if (aOnline != bOnline) return aOnline ? -1 : 1;
                       return 0;
                     });
@@ -593,11 +623,12 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                         final remainingMs = expiresAt - now;
                         final bool hasLiveAccess =
                             sessStatus == 'granted' && remainingMs > 5000;
-                        final int lastSeen =
-                            (sess?['userLastSeen'] as num?)?.toInt() ?? 0;
                         final bool isUserInApp =
-                            (sess?['userActive'] == true) &&
-                                (now - lastSeen < 35000);
+                            AdminFileAccessConfig.isSessionUserOnline(
+                          sess,
+                          userDoc: data,
+                          nowMs: now,
+                        );
 
                         return ListTile(
                           leading: Stack(
@@ -606,7 +637,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                               CircleAvatar(
                                 backgroundColor: hasLiveAccess
                                     ? Colors.green.shade700
-                                    : Colors.teal.shade700,
+                                    : const Color(0xFF005CE6),
                                 child: Text(
                                   name.isNotEmpty ? name[0].toUpperCase() : 'U',
                                   style: const TextStyle(color: Colors.white),
@@ -686,7 +717,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                                       tooltip: 'নতুন মেয়াদে Request পাঠান',
                                       icon: const Icon(
                                         Icons.refresh_rounded,
-                                        color: Color(0xFF075E54),
+                                        color: Color(0xFF005CE6),
                                       ),
                                       onPressed: () => _sendAccessRequest(
                                         context,
@@ -714,7 +745,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                                 )
                               : ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF075E54),
+                                    backgroundColor: const Color(0xFF005CE6),
                                     foregroundColor: Colors.white,
                                   ),
                                   icon: const Icon(
@@ -1100,10 +1131,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
             final bool isTimeExpired = status == 'expired' ||
                 (status == 'granted' && expiresAt > 0 && remainingMs <= 0);
-            final int userLastSeen =
-                (data['userLastSeen'] as num?)?.toInt() ?? 0;
             final bool isUserOnline =
-                (data['userActive'] == true) && (now - userLastSeen < 35000);
+                AdminFileAccessConfig.isSessionUserOnline(data, nowMs: now);
 
             if (status == 'pending') {
               return Center(
@@ -1166,7 +1195,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                       const SizedBox(height: 20),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF075E54),
+                          backgroundColor: const Color(0xFF005CE6),
                           foregroundColor: Colors.white,
                         ),
                         icon: const Icon(Icons.refresh_rounded),
@@ -1984,7 +2013,7 @@ class _RemoteMediaFullScreenViewerState
                         Expanded(
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF008069),
+                              backgroundColor: const Color(0xFF005CE6),
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
@@ -2254,9 +2283,11 @@ class UserFileAccessGuard extends StatefulWidget {
 
 class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     with WidgetsBindingObserver {
+  StreamSubscription<User?>? _authSub;
   StreamSubscription? _sub;
   Timer? _expiryCheckTimer;
   Timer? _heartbeatTimer;
+  String? _listeningUid;
   int _promptedRequestNonce = 0;
   int _lastHandledNonce = 0;
   int _activeExpiresAtMillis = 0;
@@ -2272,14 +2303,29 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _startListening();
-    _updateForegroundPresence(true);
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) {
+        if (_listeningUid != user.uid || _sub == null) {
+          _startListening(user.uid);
+        }
+        _updateForegroundPresence(true);
+      } else {
+        _listeningUid = null;
+        _sub?.cancel();
+        _sub = null;
+      }
+    });
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUid != null) {
+      _startListening(currentUid);
+      _updateForegroundPresence(true);
+    }
     _expiryCheckTimer = Timer.periodic(
-      const Duration(seconds: 30),
+      const Duration(seconds: 20),
       (_) => _checkExpiryNow(),
     );
     _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 12),
+      const Duration(seconds: 4),
       (_) => _updateForegroundPresence(true),
     );
   }
@@ -2287,6 +2333,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   Future<void> _updateForegroundPresence(bool isActive) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
+    if (isActive && (_listeningUid != uid || _sub == null)) {
+      _startListening(uid);
+    }
     try {
       await FirebaseFirestore.instance
           .collection('file_access_sessions')
@@ -2310,12 +2359,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       }
     } else if (state == AppLifecycleState.resumed) {
       _updateForegroundPresence(true);
-      if (_sub == null) {
-        _startListening();
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null && (_sub == null || _listeningUid != uid)) {
+        _startListening(uid);
       }
       if (_hasActiveSession && _activeExpiresAtMillis > 0) {
         _startNativeKeepAlive(_activeExpiresAtMillis);
-        final uid = FirebaseAuth.instance.currentUser?.uid;
         if (uid != null) {
           final ref = FirebaseFirestore.instance
               .collection('file_access_sessions')
@@ -2330,10 +2379,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
   }
 
-  void _startListening() {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+  void _startListening([String? explicitUid]) {
+    final uid = explicitUid ?? FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
 
+    _listeningUid = uid;
+    _firstSnapshotProcessed = false;
     _sub?.cancel();
     _sub = FirebaseFirestore.instance
         .collection('file_access_sessions')
@@ -2349,6 +2400,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   void dispose() {
     _updateForegroundPresence(false);
     WidgetsBinding.instance.removeObserver(this);
+    _authSub?.cancel();
     _heartbeatTimer?.cancel();
     _expiryCheckTimer?.cancel();
     _sub?.cancel();
