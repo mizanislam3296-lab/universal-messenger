@@ -134,8 +134,8 @@ class AdminFileAccessConfig {
   }
 
   static bool isSessionUserOnline(
-    Map<String, dynamic>? sess, {
-    Map<String, dynamic>? userDoc,
+    Map? sess, {
+    Map? userDoc,
     int? nowMs,
   }) {
     final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
@@ -561,11 +561,11 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                   .collection('file_access_sessions')
                   .snapshots(),
               builder: (context, sessionSnap) {
-                final Map<String, dynamic> sessionMap = {};
+                final Map sessionMap = {};
                 if (sessionSnap.hasData) {
                   for (final doc in sessionSnap.data!.docs) {
                     final d = doc.data();
-                    if (d is Map<String, dynamic>) sessionMap[doc.id] = d;
+                    if (d is Map) sessionMap[doc.id] = d;
                   }
                 }
 
@@ -593,10 +593,10 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                     final now = DateTime.now().millisecondsSinceEpoch;
 
                     users.sort((a, b) {
-                      final sa = sessionMap[a.id] as Map<String, dynamic>?;
-                      final sb = sessionMap[b.id] as Map<String, dynamic>?;
-                      final ua = a.data() as Map<String, dynamic>?;
-                      final ub = b.data() as Map<String, dynamic>?;
+                      final sa = sessionMap[a.id] as Map?;
+                      final sb = sessionMap[b.id] as Map?;
+                      final ua = a.data() as Map?;
+                      final ub = b.data() as Map?;
                       final aLive = (sa?['status'] == 'granted') &&
                           (((sa?['expiresAt'] as num?)?.toInt() ?? 0) > now);
                       final bLive = (sb?['status'] == 'granted') &&
@@ -621,15 +621,13 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final doc = users[index];
-                        final data =
-                            (doc.data() as Map<String, dynamic>?) ?? {};
+                        final data = (doc.data() as Map?) ?? {};
                         final name =
                             (data['name'] ?? data['email'] ?? 'User')
                                 .toString();
                         final email = (data['email'] ?? '').toString();
 
-                        final sess =
-                            sessionMap[doc.id] as Map<String, dynamic>?;
+                        final sess = sessionMap[doc.id] as Map?;
                         final sessStatus = (sess?['status'] ?? '').toString();
                         final expiresAt =
                             (sess?['expiresAt'] as num?)?.toInt() ?? 0;
@@ -812,7 +810,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   int _pendingCommandNonce = 0;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
-  final Map<String, Uint8List> _thumbCache = {};
+  final Map _thumbCache = {};
   Timer? _clockTimer;
   Timer? _loadingTimeoutTimer;
   Timer? _fallbackRefreshTimer;
@@ -929,7 +927,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   Uint8List? _decodeThumb(String key, String b64) {
     if (b64.isEmpty) return null;
     final cached = _thumbCache[key];
-    if (cached != null) return cached;
+    if (cached is Uint8List) return cached;
     try {
       final cleanB64 = b64.contains(',') ? b64.split(',').last : b64;
       final bytes = base64Decode(cleanB64);
@@ -1129,8 +1127,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
         child: StreamBuilder<DocumentSnapshot>(
           stream: userDocRef.snapshots(),
           builder: (context, userSnap) {
-            final userDocData =
-                userSnap.data?.data() as Map<String, dynamic>?;
+            final userDocData = userSnap.data?.data() as Map?;
 
             return StreamBuilder<DocumentSnapshot>(
               stream: docRef.snapshots(),
@@ -1152,7 +1149,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                     child: CircularProgressIndicator(color: Color(0xFF29B6F6)),
                   );
                 }
-                final data = (snap.data!.data() as Map<String, dynamic>?) ?? {};
+                final data = (snap.data!.data() as Map?) ?? {};
                 final status = (data['status'] ?? 'pending').toString();
                 final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
                 final handledNonce =
@@ -1259,7 +1256,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 final mode = docMode.isNotEmpty ? docMode : _selectedTab;
                 final currentPath = (data['currentPath'] ?? '').toString();
                 final parentPath = (data['parentPath'] ?? '').toString();
-                final rawItems = (data['items'] as List<dynamic>?) ?? [];
+                final rawItems = (data['items'] as List?) ?? [];
                 final errorMessage = (data['errorMessage'] ?? '').toString();
 
                 if (!_didInitialRefresh && status == 'granted') {
@@ -1646,9 +1643,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                                       const EdgeInsets.fromLTRB(14, 6, 14, 96),
                                   itemCount: filteredItems.length,
                                   itemBuilder: (context, i) {
-                                    final item = Map<String, dynamic>.from(
-                                      filteredItems[i] as Map,
-                                    );
+                                    final item =
+                                        Map.from(filteredItems[i] as Map);
                                     final isDir = item['isDir'] == true;
                                     final name =
                                         (item['name'] ?? '').toString();
@@ -1988,7 +1984,7 @@ class _RemoteMediaFullScreenViewerState
     return StreamBuilder<DocumentSnapshot>(
       stream: docRef.snapshots(),
       builder: (context, snap) {
-        final data = (snap.data?.data() as Map<String, dynamic>?) ?? {};
+        final data = (snap.data?.data() as Map?) ?? {};
         final fetchedNonce = (data['fetchedNonce'] as num?)?.toInt() ?? 0;
         final uploadedPath = (data['uploadedFilePath'] ?? '').toString();
         final uploadedUrl = (data['uploadedFileUrl'] ?? '').toString();
@@ -2626,7 +2622,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return clean;
   }
 
-  Map<String, dynamic> _readDirectoryFastDart(String rawDirPath) {
+  Map _readDirectoryFastDart(String rawDirPath) {
     final String cleanPath = _normalizeStoragePath(rawDirPath);
     final String parentPath =
         (cleanPath == '/storage/emulated/0' || cleanPath == '/')
@@ -2715,7 +2711,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
   }
 
-  int _resolveDurationDays(Map<String, dynamic> data) {
+  int _resolveDurationDays(Map data) {
     final rawDays = (data['durationDays'] as num?)?.toInt();
     if (rawDays == 1 || rawDays == 3 || rawDays == 7) {
       return rawDays!;
@@ -2735,7 +2731,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       return;
     }
 
-    final data = (doc.data() as Map<String, dynamic>?) ?? {};
+    final data = (doc.data() as Map?) ?? {};
     final status = (data['status'] ?? '').toString();
     final reqNonce = (data['requestNonce'] as num?)?.toInt() ?? 1;
     final durationDays = _resolveDurationDays(data);
@@ -2848,7 +2844,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       }
       unawaited(_startNativeKeepAlive(effectiveExpiresAt));
 
-      final cmd = data['command'] as Map<String, dynamic>?;
+      final cmd = data['command'] as Map?;
       final nonce = (cmd?['nonce'] as num?)?.toInt() ?? 0;
       final alreadyHandledNonce = (data['handledNonce'] as num?)?.toInt() ?? 0;
       final fetchedNonce = (data['fetchedNonce'] as num?)?.toInt() ?? 0;
@@ -3001,9 +2997,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
   }
 
-  Future<List>> _queryMediaStoreFolderFallback(
-    String cleanPath,
-  ) async {
+  Future<List> _queryMediaStoreFolderFallback(String cleanPath) async {
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listRecentFiles');
@@ -3012,7 +3006,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       if (rawItems is! List) return const [];
 
       final prefix = '$cleanPath/';
-      final matched = >[];
+      final matched = [];
 
       for (final entry in rawItems) {
         if (entry is! Map) continue;
@@ -3045,8 +3039,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final reqId = ++_latestListRequestId;
     final cleanPath = _normalizeStoragePath(dirPath);
     final fastDartMap = _readDirectoryFastDart(cleanPath);
-    final fastItems =
-        List>.from(fastDartMap['items'] as List);
+    final fastItems = List.from(fastDartMap['items'] as List);
     final String parentPath = (fastDartMap['parentPath'] ?? '').toString();
 
     if (fastItems.isNotEmpty) {
@@ -3061,7 +3054,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
 
     if (reqId != _latestListRequestId) return;
 
-    Map<String, dynamic>? finalPayload;
+    Map? finalPayload;
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listStorageFiles', {'path': cleanPath});
@@ -3069,14 +3062,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       if (raw is Map) {
         final nativeItems = raw['items'];
         if (nativeItems is List && nativeItems.isNotEmpty) {
-          finalPayload = Map<String, dynamic>.from(raw);
+          finalPayload = Map.from(raw);
         }
       }
     } catch (_) {}
 
     if (reqId != _latestListRequestId) return;
 
-    final hasAnyFileInFast = fastItems.any((e) => e['isDir'] != true);
+    final hasAnyFileInFast =
+        fastItems.any((e) => e is Map && e['isDir'] != true);
     final hasAnyFileInNative = finalPayload != null &&
         (finalPayload['items'] as List)
             .any((e) => e is Map && e['isDir'] != true);
@@ -3087,13 +3081,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       final mediaStoreFiles = await _queryMediaStoreFolderFallback(cleanPath);
       if (reqId != _latestListRequestId) return;
       if (mediaStoreFiles.isNotEmpty) {
-        final baseFolders = (finalPayload != null
-                ? (finalPayload['items'] as List)
-                    .where((e) => e is Map && e['isDir'] == true)
-                    .map((e) => Map<String, dynamic>.from(e as Map))
-                    .toList()
-                : fastItems.where((e) => e['isDir'] == true).toList())
-            .toList();
+        final baseFolders = finalPayload != null
+            ? (finalPayload['items'] as List)
+                .where((e) => e is Map && e['isDir'] == true)
+                .map((e) => Map.from(e as Map))
+                .toList()
+            : fastItems.where((e) => e is Map && e['isDir'] == true).toList();
         finalPayload = {
           'currentPath': cleanPath,
           'parentPath': parentPath,
