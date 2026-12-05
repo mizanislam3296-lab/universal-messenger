@@ -588,6 +588,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final hintColor = palette.secondaryText;
     final accentBlue =
         isDark ? const Color(0xFF1A8CFF) : palette.primaryBlue;
+    final greenTimeColor =
+        isDark ? const Color(0xFF00E676) : const Color(0xFF16A34A);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.overlayStyle(isDark),
@@ -595,7 +597,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         backgroundColor: bgTop,
         body: Stack(
           children: [
-            // ফিক্সড Royal Blue (Dark) / Soft Silk Blue (Light) Wave ব্যাকগ্রাউন্ড
             Positioned.fill(
               child: Container(
                 decoration: BoxDecoration(
@@ -610,12 +611,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-
-            // মূল ইন্টারফেস কন্টেন্ট
             SafeArea(
               child: Column(
                 children: [
-                  // টপ হেডার বার (M Universal Messenger এবং থ্রি-ডট মেনু)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(18, 10, 8, 10),
                     child: Row(
@@ -647,17 +645,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 ),
                                 const SizedBox(width: 10),
                                 Flexible(
-                                  child: Text(
-                                    'Universal Messenger',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  child: _AnimatedHeaderTitle(
+                                    text: 'BEST FRIENDSHIP',
                                     style: TextStyle(
                                       color: isDark
                                           ? Colors.white
                                           : palette.primaryText,
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.2,
+                                      fontSize: 17.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.0,
                                     ),
                                   ),
                                 ),
@@ -713,8 +709,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-
-                  // পিল-শেপ সার্চ বার (Search chats...)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                     child: Container(
@@ -768,11 +762,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-
-                  // ইনকামিং কল ব্যানার (যদি কল আসে)
                   _buildIncomingCallBanner(context, currentUser, palette),
-
-                  // ক্যাপসুল চ্যাট লিস্ট
                   Expanded(
                     child: StreamBuilder<QuerySnapshot>(
                       stream: FirebaseFirestore.instance
@@ -1061,7 +1051,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                 fontWeight: FontWeight.w600,
                                                 color: hasMissed
                                                     ? Colors.redAccent
-                                                    : accentBlue,
+                                                    : greenTimeColor,
                                               ),
                                             ),
                                             const SizedBox(height: 5),
@@ -1233,13 +1223,105 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+class _AnimatedHeaderTitle extends StatefulWidget {
+  final String text;
+  final TextStyle? style;
+
+  const _AnimatedHeaderTitle({
+    required this.text,
+    this.style,
+  });
+
+  @override
+  State<_AnimatedHeaderTitle> createState() => _AnimatedHeaderTitleState();
+}
+
+class _AnimatedHeaderTitleState extends State<_AnimatedHeaderTitle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chars = widget.text.split('');
+    final baseStyle = widget.style ??
+        const TextStyle(
+          color: Colors.white,
+          fontSize: 17.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 1.0,
+        );
+
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(chars.length, (index) {
+            final ch = chars[index];
+            if (ch == ' ') return const SizedBox(width: 5);
+
+            final start = (index * 0.025).clamp(0.0, 0.40);
+            final end = (start + 0.16).clamp(0.0, 0.65);
+
+            double opacity = 0.0;
+            double offsetY = -18.0;
+
+            if (t < start) {
+              opacity = 0.0;
+              offsetY = -18.0;
+            } else if (t <= end) {
+              final progress = ((t - start) / (end - start)).clamp(0.0, 1.0);
+              final curved = Curves.easeOutBack.transform(progress);
+              opacity = progress.clamp(0.0, 1.0);
+              offsetY = -18.0 * (1.0 - curved);
+            } else if (t < 0.78) {
+              opacity = 1.0;
+              offsetY = 0.0;
+            } else if (t < 0.88) {
+              final fade = ((0.88 - t) / 0.10).clamp(0.0, 1.0);
+              opacity = fade;
+              offsetY = 0.0;
+            } else {
+              opacity = 0.0;
+              offsetY = -18.0;
+            }
+
+            return Transform.translate(
+              offset: Offset(0, offsetY),
+              child: Opacity(
+                opacity: opacity,
+                child: Text(ch, style: baseStyle),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+}
+
 class _RoyalWaveBackgroundPainter extends CustomPainter {
   final bool isDark;
   _RoyalWaveBackgroundPainter({required this.isDark});
 
   @override
   void paint(Canvas canvas, Size size) {
-    // ১. উপরের ওয়েভ ব্যানার (Dark-এ Royal Blue, Light-এ Crisp White & Sky Wave)
     final topPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
@@ -1266,7 +1348,6 @@ class _RoyalWaveBackgroundPainter extends CustomPainter {
       ..close();
     canvas.drawPath(topPath, topPaint);
 
-    // উপরের হাইলাইট লাইন
     final glowLinePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0
@@ -1279,7 +1360,6 @@ class _RoyalWaveBackgroundPainter extends CustomPainter {
       ..quadraticBezierTo(size.width * 0.72, 72, size.width, 105);
     canvas.drawPath(topGlow, glowLinePaint);
 
-    // ২. নিচের বামপাশের ডট ম্যাট্রিক্স প্যাটার্ন
     final dotPaint = Paint()
       ..color = isDark
           ? const Color(0xFF2563EB).withAlpha(135)
@@ -1296,7 +1376,6 @@ class _RoyalWaveBackgroundPainter extends CustomPainter {
       }
     }
 
-    // ৩. নিচের সিল্ক ওয়েভ
     final bottomPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topRight,
