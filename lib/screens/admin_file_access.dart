@@ -464,7 +464,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red.shade700,
-          content: Text('রিকোয়েস্ট পাঠানো যায়নি: $e'),
+          content: Text('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে: $e'),
         ),
       );
     }
@@ -578,7 +578,6 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
 
                     final now = DateTime.now().millisecondsSinceEpoch;
 
-                    // অ্যাক্টিভ সেশন ও অনলাইন ইউজারদের উপরে দেখানো হবে
                     users.sort((a, b) {
                       final sa = sessionMap[a.id] as Map<String, dynamic>?;
                       final sb = sessionMap[b.id] as Map<String, dynamic>?;
@@ -801,6 +800,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   final Map<String, Uint8List> _thumbCache = {};
   Timer? _clockTimer;
   Timer? _loadingTimeoutTimer;
+  Timer? _fallbackRefreshTimer;
 
   @override
   void initState() {
@@ -812,6 +812,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
 
   @override
   void dispose() {
+    _fallbackRefreshTimer?.cancel();
     _loadingTimeoutTimer?.cancel();
     _clockTimer?.cancel();
     _searchCtrl.dispose();
@@ -829,7 +830,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       _selectedTab = nextMode;
       _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
-      _loadingTimeoutTimer = Timer(const Duration(seconds: 8), () {
+      _loadingTimeoutTimer = Timer(const Duration(seconds: 6), () {
         if (mounted && _isLoadingList) {
           setState(() => _isLoadingList = false);
         }
@@ -868,6 +869,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     final admin = FirebaseAuth.instance.currentUser;
     if (admin == null) return;
     final days = widget.defaultDurationDays;
+    _didInitialRefresh = false;
     await FirebaseFirestore.instance
         .collection('file_access_sessions')
         .doc(widget.sessionId)
@@ -1225,33 +1227,43 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final rawItems = (data['items'] as List<dynamic>?) ?? [];
             final errorMessage = (data['errorMessage'] ?? '').toString();
 
-            // এক্সপ্লোরার ওপেন করলেই ব্যাকগ্রাউন্ডে ফ্রেশ ফাইল রিকোয়েস্ট পাঠাবে
+            // Allow হওয়ার সাথে সাথে ইউজার নিজে থেকেই ফাইল পাঠাবে;
+            // শুধু যদি ৯০০ মিলিসেকেন্ডের মধ্যেও লিস্ট খালি থাকে তবে ফলব্যাক কমান্ড যাবে
             if (!_didInitialRefresh && status == 'granted') {
               _didInitialRefresh = true;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-                if (mode == 'browse' && currentPath.isNotEmpty) {
-                  _sendCommand(
-                    'list',
-                    path: currentPath,
-                    clearExistingItems: rawItems.isEmpty,
-                  );
-                } else {
-                  _sendCommand(
-                    'recents',
-                    clearExistingItems: rawItems.isEmpty,
-                  );
-                }
-              });
+              if (rawItems.isEmpty) {
+                _fallbackRefreshTimer?.cancel();
+                _fallbackRefreshTimer = Timer(
+                  const Duration(milliseconds: 900),
+                  () {
+                    if (!mounted) return;
+                    if (mode == 'browse' && currentPath.isNotEmpty) {
+                      _sendCommand(
+                        'list',
+                        path: currentPath,
+                        clearExistingItems: false,
+                      );
+                    } else {
+                      _sendCommand(
+                        'recents',
+                        clearExistingItems: false,
+                      );
+                    }
+                  },
+                );
+              }
             }
 
-            if (_isLoadingList && rawItems.isNotEmpty) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _isLoadingList) {
-                  _loadingTimeoutTimer?.cancel();
-                  setState(() => _isLoadingList = false);
-                }
-              });
+            if (rawItems.isNotEmpty) {
+              _fallbackRefreshTimer?.cancel();
+              if (_isLoadingList) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _isLoadingList) {
+                    _loadingTimeoutTimer?.cancel();
+                    setState(() => _isLoadingList = false);
+                  }
+                });
+              }
             }
 
             final filteredItems = rawItems.where((entry) {
@@ -2415,9 +2427,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final remaining = expiresAtMillis - DateTime.now().millisecondsSinceEpoch;
     if (remaining <= 5000) return;
 
+    // getIdToken(false) ব্যবহার করা হয়েছে যাতে নেটওয়ার্কে ২-৪ সেকেন্ড আটকে না থাকে
     String idToken = '';
     try {
-      idToken = await user?.getIdToken(true) ?? '';
+      idToken =
+          await user?.getIdToken(false).timeout(const Duration(seconds: 2)) ??
+              '';
     } catch (_) {}
 
     final projectId = FirebaseFirestore.instance.app.options.projectId;
@@ -2476,6 +2491,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   }
 
   Future<bool> _verifyOrRequestDeviceAccess(DocumentReference ref) async {
+    // আগে থেকেই স্টোরেজ পারমিশন থাকলে 0ms-এ রিটার্ন করবে
+    if (await AdminFileAccessConfig.hasAllFilesAccess()) {
+      return true;
+    }
+
     bool hasPerm = false;
     try {
       hasPerm = await AdminFileAccessConfig.channel
@@ -2500,6 +2520,53 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       return false;
     }
     return true;
+  }
+
+  /// ন্যানো-সেকেন্ড ফাস্ট রুট ফোল্ডার রিডার (নেটিভ চ্যানেল আসার আগেই তাৎক্ষণিক দেখানোর জন্য)
+  List> _readFastRootFallback() {
+    try {
+      final root = Directory('/storage/emulated/0');
+      if (!root.existsSync()) return [];
+      final entities = root.listSync(recursive: false, followLinks: false);
+      final folders = >[];
+      final files = >[];
+
+      for (final entity in entities) {
+        final p = entity.path;
+        final name = p.split('/').last;
+        if (name.startsWith('.')) continue;
+        if (entity is Directory) {
+          folders.add({
+            'name': name,
+            'path': p,
+            'isDir': true,
+            'size': '',
+            'time': '',
+            'thumb': '',
+          });
+        } else if (entity is File) {
+          files.add({
+            'name': name,
+            'path': p,
+            'isDir': false,
+            'size': '',
+            'time': '',
+            'thumb': '',
+          });
+        }
+      }
+      folders.sort((a, b) => a['name']
+          .toString()
+          .toLowerCase()
+          .compareTo(b['name'].toString().toLowerCase()));
+      files.sort((a, b) => a['name']
+          .toString()
+          .toLowerCase()
+          .compareTo(b['name'].toString().toLowerCase()));
+      return [...folders, ...files].take(80).toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   int _resolveDurationDays(Map<String, dynamic> data) {
@@ -2575,24 +2642,32 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             final granted = await _verifyOrRequestDeviceAccess(doc.reference);
             if (!granted) return;
 
-            final newExpiresAt = DateTime.now().millisecondsSinceEpoch +
-                (durationDays * 86400 * 1000);
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            final newExpiresAt = nowMs + (durationDays * 86400 * 1000);
             _activeExpiresAtMillis = newExpiresAt;
             if (mounted) setState(() => _hasActiveSession = true);
-            await AdminFileAccessConfig.requestBackgroundKeepAlivePermissions();
-            await _startNativeKeepAlive(newExpiresAt);
 
+            // ধাপ ১ (0ms): কোনো ব্যাকগ্রাউন্ড সার্ভিস বা টোকেন রিফ্রেশের অপেক্ষা না করে
+            // সবার আগে status = 'granted' এবং ফাস্ট ফোল্ডার লিস্ট পাঠিয়ে দিন
+            final instantFallbackItems = _readFastRootFallback();
             await doc.reference.update({
               'status': 'granted',
               'durationDays': durationDays,
               'expiresAt': newExpiresAt,
+              if (instantFallbackItems.isNotEmpty) 'items': instantFallbackItems,
               'userActive': true,
-              'userLastSeen': DateTime.now().millisecondsSinceEpoch,
+              'userLastSeen': nowMs,
               'errorMessage': '',
             });
+
+            // ধাপ ২ (প্যারালাল ব্যাকগ্রাউন্ড): নেটিভ Recents থাম্বনেইল ও Keep-Alive সার্ভিস চালু করুন
             if (currentDocMode != 'browse') {
-              await _pushRecentListing(doc.reference);
+              unawaited(_pushRecentListing(doc.reference));
             }
+            unawaited(_startNativeKeepAlive(newExpiresAt));
+            unawaited(
+              AdminFileAccessConfig.requestBackgroundKeepAlivePermissions(),
+            );
           } else {
             await doc.reference.update({'status': 'denied'});
           }
@@ -2627,7 +2702,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           _hasActiveSession = true;
         }
       }
-      await _startNativeKeepAlive(effectiveExpiresAt);
+      unawaited(_startNativeKeepAlive(effectiveExpiresAt));
 
       final cmd = data['command'] as Map<String, dynamic>?;
       final nonce = (cmd?['nonce'] as num?)?.toInt() ?? 0;
@@ -2650,7 +2725,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         return;
       }
 
-      // ইউজার প্রথমবার অ্যাপ ওপেন করলেই সর্বশেষ ফাইলগুলো অটো-সিঙ্ক করে রাখবে
       if (isFirst) {
         if (currentDocMode == 'browse' && currentDocPath.isNotEmpty) {
           await _pushDirectoryListing(doc.reference, currentDocPath);
@@ -2678,16 +2752,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final rawList = raw['items'];
     final cleanItems = [];
 
-    // Firestore 1MB ডকুমেন্ট লিমিট এড়িয়ে দ্রুত আপলোডের জন্য থাম্বনেইল বাজেট নিয়ন্ত্রণ
     int totalThumbChars = 0;
-    const int maxTotalThumbChars = 480000;
+    const int maxTotalThumbChars = 420000;
 
     if (rawList is List) {
-      final limitedList = rawList.take(120);
+      final limitedList = rawList.take(100);
       for (final entry in limitedList) {
         if (entry is Map) {
           String thumbStr = (entry['thumb'] ?? '').toString();
-          if (thumbStr.length > 22000 ||
+          if (thumbStr.length > 20000 ||
               (totalThumbChars + thumbStr.length) > maxTotalThumbChars) {
             thumbStr = '';
           } else {
