@@ -69,12 +69,14 @@ class _NativeChatInputController {
 class _NativeAndroidChatInput extends StatefulWidget {
   final _NativeChatInputController controller;
   final AppPalette palette;
+  final Color borderColor;
   final ValueChanged<String> onChanged;
 
   const _NativeAndroidChatInput({
     super.key,
     required this.controller,
     required this.palette,
+    required this.borderColor,
     required this.onChanged,
   });
 
@@ -136,12 +138,12 @@ class _NativeAndroidChatInputState extends State<_NativeAndroidChatInput> {
     return Container(
       decoration: BoxDecoration(
         color: isDark
-            ? const Color(0xFF1A2840)
+            ? const Color(0xFF142238)
             : widget.palette.inputBackground,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: widget.palette.cardBorder,
-          width: 1.1,
+          color: widget.borderColor,
+          width: 1.2,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -179,6 +181,208 @@ class _NativeAndroidChatInputState extends State<_NativeAndroidChatInput> {
         ),
       ),
     );
+  }
+}
+
+class _ResolvedChatTheme {
+  final Color barStartColor;
+  final Color barEndColor;
+  final Color accentColor;
+  final Color accentOnSurface;
+  final Color bgTop;
+  final Color bgBottom;
+  final Color sentBubbleStart;
+  final Color sentBubbleEnd;
+  final Color sentBubbleBorder;
+  final Color sentTextColor;
+  final Color sentMetaColor;
+  final Color receivedBubbleColor;
+  final Color receivedBubbleBorder;
+  final Color receivedTextColor;
+  final Color receivedMetaColor;
+  final Color inputBarBg;
+  final Color inputBorderColor;
+
+  const _ResolvedChatTheme({
+    required this.barStartColor,
+    required this.barEndColor,
+    required this.accentColor,
+    required this.accentOnSurface,
+    required this.bgTop,
+    required this.bgBottom,
+    required this.sentBubbleStart,
+    required this.sentBubbleEnd,
+    required this.sentBubbleBorder,
+    required this.sentTextColor,
+    required this.sentMetaColor,
+    required this.receivedBubbleColor,
+    required this.receivedBubbleBorder,
+    required this.receivedTextColor,
+    required this.receivedMetaColor,
+    required this.inputBarBg,
+    required this.inputBorderColor,
+  });
+
+  factory _ResolvedChatTheme.from({
+    required Color rawThemeColor,
+    required bool isDefaultBg,
+    required AppPalette palette,
+  }) {
+    final isDark = palette.isDark;
+
+    if (isDefaultBg) {
+      if (isDark) {
+        return const _ResolvedChatTheme(
+          barStartColor: Color(0xFF00297A),
+          barEndColor: Color(0xFF0055D4),
+          accentColor: Color(0xFF0057FF),
+          accentOnSurface: Color(0xFF4DA6FF),
+          bgTop: Color(0xFF050B18),
+          bgBottom: Color(0xFF09152E),
+          sentBubbleStart: Color(0xFF0F44A8),
+          sentBubbleEnd: Color(0xFF092D75),
+          sentBubbleBorder: Color(0xFF2E74E8),
+          sentTextColor: Colors.white,
+          sentMetaColor: Color(0xFFB3D1FF),
+          receivedBubbleColor: Color(0xFF101C33),
+          receivedBubbleBorder: Color(0xFF21365C),
+          receivedTextColor: Colors.white,
+          receivedMetaColor: Color(0xFF8CA6CC),
+          inputBarBg: Color(0xFF0A1326),
+          inputBorderColor: Color(0xFF223B66),
+        );
+      } else {
+        return _ResolvedChatTheme(
+          barStartColor: palette.primaryBlue,
+          barEndColor: const Color(0xFF2575FC),
+          accentColor: palette.primaryBlue,
+          accentOnSurface: palette.primaryBlue,
+          bgTop: const Color(0xFFF3F7FF),
+          bgBottom: const Color(0xFFE5EEFF),
+          sentBubbleStart: const Color(0xFFD6E6FF),
+          sentBubbleEnd: const Color(0xFFC4DCFF),
+          sentBubbleBorder: const Color(0xFF94BEFF),
+          sentTextColor: const Color(0xFF0B192C),
+          sentMetaColor: const Color(0xFF3B5984),
+          receivedBubbleColor: Colors.white,
+          receivedBubbleBorder: const Color(0xFFD5E3F7),
+          receivedTextColor: const Color(0xFF0F172A),
+          receivedMetaColor: const Color(0xFF64748B),
+          inputBarBg: Colors.white,
+          inputBorderColor: const Color(0xFFC2D7F5),
+        );
+      }
+    }
+
+    // যেকোনো কাস্টম/প্যাস্টেল থিম কালার থেকে ডার্ক ও লাইট মোডে সামঞ্জস্যপূর্ণ রিচ শেড তৈরি
+    final hsl = HSLColor.fromColor(rawThemeColor);
+    final bool isNeutral = hsl.saturation < 0.14;
+    final double hue = isNeutral ? 218.0 : hsl.hue;
+    final double sat = isNeutral ? 0.55 : hsl.saturation.clamp(0.48, 0.86);
+
+    if (isDark) {
+      final barStart =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.22).toColor();
+      final barEnd =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.34).toColor();
+      final accent =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.44).toColor();
+      final accentLight =
+          HSLColor.fromAHSL(1.0, hue, (sat + 0.08).clamp(0.0, 1.0), 0.68)
+              .toColor();
+      final bgTop =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.45).clamp(0.15, 0.45), 0.07)
+              .toColor();
+      final bgBottom =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.50).clamp(0.18, 0.50), 0.11)
+              .toColor();
+      final sentStart =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.30).toColor();
+      final sentEnd =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.22).toColor();
+      final sentBorder =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.48).toColor();
+      final sentMeta =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.65).clamp(0.2, 0.75), 0.82)
+              .toColor();
+      final recvBg =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.35).clamp(0.12, 0.35), 0.13)
+              .toColor();
+      final recvBorder =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.45).clamp(0.18, 0.45), 0.24)
+              .toColor();
+      final inputBg =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.40).clamp(0.15, 0.40), 0.09)
+              .toColor();
+
+      return _ResolvedChatTheme(
+        barStartColor: barStart,
+        barEndColor: barEnd,
+        accentColor: accent,
+        accentOnSurface: accentLight,
+        bgTop: bgTop,
+        bgBottom: bgBottom,
+        sentBubbleStart: sentStart,
+        sentBubbleEnd: sentEnd,
+        sentBubbleBorder: sentBorder,
+        sentTextColor: Colors.white,
+        sentMetaColor: sentMeta,
+        receivedBubbleColor: recvBg,
+        receivedBubbleBorder: recvBorder,
+        receivedTextColor: Colors.white,
+        receivedMetaColor: const Color(0xFF94A3B8),
+        inputBarBg: inputBg,
+        inputBorderColor: recvBorder,
+      );
+    } else {
+      final barStart =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.38).toColor();
+      final barEnd =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.48).toColor();
+      final accent =
+          HSLColor.fromAHSL(1.0, hue, sat, 0.42).toColor();
+      final bgTop =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.45).clamp(0.2, 0.55), 0.96)
+              .toColor();
+      final bgBottom =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.55).clamp(0.25, 0.65), 0.92)
+              .toColor();
+      final sentStart =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.85).clamp(0.35, 0.85), 0.87)
+              .toColor();
+      final sentEnd =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.85).clamp(0.35, 0.85), 0.82)
+              .toColor();
+      final sentBorder =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.75).clamp(0.3, 0.8), 0.68)
+              .toColor();
+      final sentMeta =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.7).clamp(0.25, 0.75), 0.32)
+              .toColor();
+      final recvBorder =
+          HSLColor.fromAHSL(1.0, hue, (sat * 0.45).clamp(0.2, 0.5), 0.84)
+              .toColor();
+
+      return _ResolvedChatTheme(
+        barStartColor: barStart,
+        barEndColor: barEnd,
+        accentColor: accent,
+        accentOnSurface: accent,
+        bgTop: bgTop,
+        bgBottom: bgBottom,
+        sentBubbleStart: sentStart,
+        sentBubbleEnd: sentEnd,
+        sentBubbleBorder: sentBorder,
+        sentTextColor: const Color(0xFF0F172A),
+        sentMetaColor: sentMeta,
+        receivedBubbleColor: Colors.white,
+        receivedBubbleBorder: recvBorder,
+        receivedTextColor: const Color(0xFF0F172A),
+        receivedMetaColor: const Color(0xFF64748B),
+        inputBarBg: Colors.white,
+        inputBorderColor: recvBorder,
+      );
+    }
   }
 }
 
@@ -222,6 +426,16 @@ class _ChatScreenState extends State<ChatScreen> {
     '👍',
     '🙏',
     '🔥',
+  ];
+
+  static const List> _chatThemePresets = [
+    {'name': 'Royal Blue', 'color': null},
+    {'name': 'Emerald', 'color': Color(0xFF059669)},
+    {'name': 'Violet', 'color': Color(0xFF7C3AED)},
+    {'name': 'Rose Pink', 'color': Color(0xFFE11D48)},
+    {'name': 'Ocean Teal', 'color': Color(0xFF0891B2)},
+    {'name': 'Amber Gold', 'color': Color(0xFFD97706)},
+    {'name': 'Crimson', 'color': Color(0xFFDC2626)},
   ];
 
   static String _normalizeSpaces(String raw) {
@@ -347,6 +561,123 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _openQuickThemePicker(AppPalette palette, _ResolvedChatTheme theme) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: palette.cardBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: palette.cardBorder),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: palette.secondaryText.withAlpha(110),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(Icons.palette_rounded, color: theme.accentOnSurface),
+                  const SizedBox(width: 8),
+                  Text(
+                    'চ্যাট থিম নির্বাচন করুন',
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.bold,
+                      color: palette.primaryText,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: _chatThemePresets.map((preset) {
+                  final Color targetColor = (preset['color'] as Color?) ??
+                      AppSettingsController.defaultChatBgColor;
+                  final bool isSelected =
+                      AppSettingsController.chatThemeColor.value.value ==
+                          targetColor.value;
+                  final Color swatchColor = (preset['color'] as Color?) ??
+                      const Color(0xFF0057FF);
+
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () {
+                      AppSettingsController.chatThemeColor.value = targetColor;
+                      Navigator.pop(ctx);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? swatchColor.withOpacity(0.18)
+                            : palette.inputBackground,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color:
+                              isSelected ? swatchColor : palette.cardBorder,
+                          width: isSelected ? 1.6 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: swatchColor,
+                              shape: BoxShape.circle,
+                            ),
+                            child: isSelected
+                                ? const Icon(
+                                    Icons.check,
+                                    size: 12,
+                                    color: Colors.white,
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            preset['name'] as String,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isSelected
+                                  ? FontWeight.bold
+                                  : FontWeight.w500,
+                              color: palette.primaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _markAsRead() async {
@@ -1754,6 +2085,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildMessageContent(
     Map<String, dynamic> data,
     Color accentColor,
+    Color textColor,
+    Color subTextColor,
     AppPalette palette,
   ) {
     final type = (data['type'] ?? 'text').toString();
@@ -1769,7 +2102,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final durationSec = (data['durationSec'] as num?)?.toInt() ?? 0;
       final iconColor = isMissed
           ? Colors.redAccent
-          : (isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A));
+          : (isDark ? const Color(0xFF00E676) : const Color(0xFF16A34A));
       final titleText = isMissed
           ? (isVideo ? 'Missed video call' : 'Missed voice call')
           : (isVideo ? 'Video call' : 'Voice call');
@@ -1809,14 +2142,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
-                      color: isMissed ? Colors.redAccent : palette.primaryText,
+                      color: isMissed ? Colors.redAccent : textColor,
                     ),
                   ),
                   Text(
                     subText,
                     style: TextStyle(
                       fontSize: 12,
-                      color: palette.secondaryText,
+                      color: subTextColor,
                     ),
                   ),
                 ],
@@ -1832,7 +2165,7 @@ class _ChatScreenState extends State<ChatScreen> {
         text,
         style: GoogleFonts.notoSansBengali(
           fontSize: 15,
-          color: palette.primaryText,
+          color: textColor,
           height: 1.35,
         ),
       );
@@ -1909,7 +2242,7 @@ class _ChatScreenState extends State<ChatScreen> {
               const SizedBox(height: 4),
               Text(
                 fileSize,
-                style: TextStyle(fontSize: 11, color: palette.secondaryText),
+                style: TextStyle(fontSize: 11, color: subTextColor),
               ),
             ],
           ],
@@ -2005,7 +2338,7 @@ class _ChatScreenState extends State<ChatScreen> {
       iconColor = Colors.amber.shade700;
     } else if (lowerName.endsWith('.apk')) {
       iconData = Icons.android_rounded;
-      iconColor = isDark ? const Color(0xFF4ADE80) : Colors.green.shade700;
+      iconColor = isDark ? const Color(0xFF00E676) : Colors.green.shade700;
     } else if (lowerName.endsWith('.doc') ||
         lowerName.endsWith('.docx') ||
         lowerName.endsWith('.txt')) {
@@ -2020,7 +2353,7 @@ class _ChatScreenState extends State<ChatScreen> {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: isDark
-              ? Colors.white.withOpacity(0.07)
+              ? Colors.white.withOpacity(0.08)
               : Colors.black.withOpacity(0.045),
           borderRadius: BorderRadius.circular(10),
         ),
@@ -2028,7 +2361,7 @@ class _ChatScreenState extends State<ChatScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             CircleAvatar(
-                backgroundColor: iconColor.withOpacity(0.16),
+                backgroundColor: iconColor.withOpacity(0.18),
                 child: Icon(iconData, color: iconColor)),
             const SizedBox(width: 10),
             Flexible(
@@ -2042,14 +2375,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
-                      color: palette.primaryText,
+                      color: textColor,
                     ),
                   ),
                   Text(
                     '${fileSize.isNotEmpty ? '$fileSize • ' : ''}ট্যাপ করে খুলুন',
                     style: TextStyle(
                       fontSize: 11,
-                      color: palette.secondaryText,
+                      color: subTextColor,
                     ),
                   ),
                 ],
@@ -2085,39 +2418,32 @@ class _ChatScreenState extends State<ChatScreen> {
           builder: (context, chatImagePath, _) {
             final isDefaultBg = chatColor.value ==
                 AppSettingsController.defaultChatBgColor.value;
-            final barColor = isDefaultBg
-                ? (isDark ? const Color(0xFF0047B3) : palette.primaryBlue)
-                : chatColor;
-            final accentOnSurface =
-                isDark ? const Color(0xFF66B8FF) : barColor;
+            final theme = _ResolvedChatTheme.from(
+              rawThemeColor: chatColor,
+              isDefaultBg: isDefaultBg,
+              palette: palette,
+            );
             final hasChatBgImage =
                 chatImagePath != null && File(chatImagePath).existsSync();
-
-            final sentBubbleColor = isDefaultBg
-                ? (isDark
-                    ? const Color(0xFF0D347A)
-                    : const Color(0xFFDCEBFF))
-                : (isDark
-                    ? Color.lerp(const Color(0xFF0B172A), chatColor, 0.38)!
-                    : Color.lerp(Colors.white, chatColor, 0.22)!);
-            final sentBubbleBorder = isDefaultBg
-                ? (isDark
-                    ? const Color(0xFF1D56B8)
-                    : const Color(0xFFB6D3FA))
-                : barColor.withOpacity(0.45);
-
-            final receivedBubbleColor = palette.cardBackground;
-            final receivedBubbleBorder = palette.cardBorder;
 
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: SystemUiOverlayStyle.light,
               child: Scaffold(
-                backgroundColor: palette.background,
+                backgroundColor: theme.bgTop,
                 appBar: AppBar(
-                  backgroundColor: barColor,
+                  backgroundColor: theme.barStartColor,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   titleSpacing: 0,
+                  flexibleSpace: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [theme.barStartColor, theme.barEndColor],
+                      ),
+                    ),
+                  ),
                   title: Row(
                     children: [
                       NotificationAndPresenceService.buildUserAvatarWithStatus(
@@ -2145,9 +2471,6 @@ class _ChatScreenState extends State<ChatScreen> {
                           builder: (context, snap) {
                             final uData =
                                 snap.data?.data() as Map<String, dynamic>?;
-                            final activeNow =
-                                NotificationAndPresenceService.isUserActive(
-                                    uData);
                             final statusText =
                                 NotificationAndPresenceService.formatLastSeen(
                                     uData);
@@ -2155,23 +2478,25 @@ class _ChatScreenState extends State<ChatScreen> {
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(widget.receiverName,
-                                    style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold),
-                                    overflow: TextOverflow.ellipsis),
                                 Text(
-                                  statusText,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: activeNow
-                                          ? Colors.lightGreenAccent
-                                          : Colors.white70,
-                                      fontWeight: activeNow
-                                          ? FontWeight.w600
-                                          : FontWeight.normal),
+                                  widget.receiverName,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
+                                if (statusText.isNotEmpty)
+                                  Text(
+                                    statusText,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF00E676),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                               ],
                             );
                           },
@@ -2181,11 +2506,18 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                   actions: [
                     IconButton(
-                        icon: const Icon(Icons.call),
-                        onPressed: () => _startCall(false)),
+                      tooltip: 'চ্যাট থিম',
+                      icon: const Icon(Icons.palette_outlined),
+                      onPressed: () => _openQuickThemePicker(palette, theme),
+                    ),
                     IconButton(
-                        icon: const Icon(Icons.videocam),
-                        onPressed: () => _startCall(true)),
+                      icon: const Icon(Icons.call),
+                      onPressed: () => _startCall(false),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.videocam),
+                      onPressed: () => _startCall(true),
+                    ),
                   ],
                 ),
                 body: Container(
@@ -2195,31 +2527,20 @@ class _ChatScreenState extends State<ChatScreen> {
                               image: FileImage(File(chatImagePath)),
                               fit: BoxFit.cover))
                       : BoxDecoration(
-                          gradient: isDefaultBg
-                              ? LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    palette.background,
-                                    palette.backgroundSecondary,
-                                  ],
-                                )
-                              : null,
-                          color: isDefaultBg
-                              ? null
-                              : Color.alphaBlend(
-                                  chatColor.withOpacity(isDark ? 0.22 : 0.14),
-                                  palette.background,
-                                ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [theme.bgTop, theme.bgBottom],
+                          ),
                         ),
                   child: Column(
                     children: [
                       if (_isUploading)
                         Container(
                           decoration: BoxDecoration(
-                            color: palette.cardBackground,
+                            color: theme.inputBarBg,
                             border: Border(
-                              bottom: BorderSide(color: palette.cardBorder),
+                              bottom: BorderSide(color: theme.inputBorderColor),
                             ),
                           ),
                           padding: const EdgeInsets.symmetric(
@@ -2246,7 +2567,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
-                                      color: accentOnSurface,
+                                      color: theme.accentOnSurface,
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -2285,7 +2606,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 value: _uploadProgress > 0
                                     ? _uploadProgress
                                     : null,
-                                color: accentOnSurface,
+                                color: theme.accentOnSurface,
                                 minHeight: 4,
                               ),
                             ],
@@ -2298,7 +2619,8 @@ class _ChatScreenState extends State<ChatScreen> {
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: accentOnSurface)),
+                                  strokeWidth: 2,
+                                  color: theme.accentOnSurface)),
                         ),
                       Expanded(
                         child: StreamBuilder<QuerySnapshot>(
@@ -2309,7 +2631,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 !snapshot.hasData) {
                               return Center(
                                   child: CircularProgressIndicator(
-                                      color: accentOnSurface));
+                                      color: theme.accentOnSurface));
                             }
                             final messages = snapshot.data?.docs ?? [];
                             _lastFetchedCount = messages.length;
@@ -2322,12 +2644,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                   decoration: BoxDecoration(
                                     color: hasChatBgImage
                                         ? Colors.black54
-                                        : palette.cardBackground,
+                                        : theme.receivedBubbleColor,
                                     borderRadius: BorderRadius.circular(14),
                                     border: hasChatBgImage
                                         ? null
                                         : Border.all(
-                                            color: palette.cardBorder),
+                                            color: theme.receivedBubbleBorder),
                                   ),
                                   child: Text(
                                     'এখনো কোনো মেসেজ নেই।\nনিচে লিখে কথোপকথন শুরু করুন!',
@@ -2368,9 +2690,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                 final replyData =
                                     data['replyTo'] as Map<String, dynamic>?;
 
-                                final metaTextColor = isDark
-                                    ? const Color(0xFF9BB4D8)
-                                    : palette.secondaryText;
+                                final bubbleTextColor = isMe
+                                    ? theme.sentTextColor
+                                    : theme.receivedTextColor;
+                                final metaTextColor = isMe
+                                    ? theme.sentMetaColor
+                                    : theme.receivedMetaColor;
 
                                 return Dismissible(
                                   key: ValueKey(doc.id),
@@ -2386,10 +2711,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                       child: CircleAvatar(
                                           radius: 16,
                                           backgroundColor:
-                                              barColor.withOpacity(0.2),
+                                              theme.accentColor.withOpacity(0.22),
                                           child: Icon(Icons.reply,
                                               size: 18,
-                                              color: accentOnSurface)),
+                                              color: theme.accentOnSurface)),
                                     ),
                                   ),
                                   secondaryBackground: Align(
@@ -2399,10 +2724,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                       child: CircleAvatar(
                                           radius: 16,
                                           backgroundColor:
-                                              barColor.withOpacity(0.2),
+                                              theme.accentColor.withOpacity(0.22),
                                           child: Icon(Icons.reply,
                                               size: 18,
-                                              color: accentOnSurface)),
+                                              color: theme.accentOnSurface)),
                                     ),
                                   ),
                                   child: Align(
@@ -2416,8 +2741,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                       children: [
                                         GestureDetector(
                                           onLongPress: () =>
-                                              _showMessengerMessageMenu(doc,
-                                                  data, isMe, barColor, palette),
+                                              _showMessengerMessageMenu(
+                                                  doc,
+                                                  data,
+                                                  isMe,
+                                                  theme.accentColor,
+                                                  palette),
                                           child: Container(
                                             margin: const EdgeInsets.symmetric(
                                                 vertical: 4),
@@ -2429,13 +2758,25 @@ class _ChatScreenState extends State<ChatScreen> {
                                                         .width *
                                                     0.78),
                                             decoration: BoxDecoration(
+                                              gradient: isMe
+                                                  ? LinearGradient(
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                      colors: [
+                                                        theme.sentBubbleStart,
+                                                        theme.sentBubbleEnd,
+                                                      ],
+                                                    )
+                                                  : null,
                                               color: isMe
-                                                  ? sentBubbleColor
-                                                  : receivedBubbleColor,
+                                                  ? null
+                                                  : theme.receivedBubbleColor,
                                               border: Border.all(
                                                 color: isMe
-                                                    ? sentBubbleBorder
-                                                    : receivedBubbleBorder,
+                                                    ? theme.sentBubbleBorder
+                                                    : theme
+                                                        .receivedBubbleBorder,
                                                 width: 1.0,
                                               ),
                                               borderRadius: BorderRadius.only(
@@ -2451,9 +2792,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                               boxShadow: [
                                                 BoxShadow(
                                                   color: isDark
-                                                      ? Colors.black26
-                                                      : palette.primaryBlue
-                                                          .withAlpha(14),
+                                                      ? Colors.black38
+                                                      : theme.accentColor
+                                                          .withAlpha(18),
                                                   blurRadius: 6,
                                                   offset: const Offset(0, 2),
                                                 ),
@@ -2474,17 +2815,18 @@ class _ChatScreenState extends State<ChatScreen> {
                                                         vertical: 6),
                                                     decoration: BoxDecoration(
                                                       color: isDark
-                                                          ? Colors.white
-                                                              .withOpacity(0.08)
-                                                          : barColor
-                                                              .withOpacity(0.08),
+                                                          ? Colors.black
+                                                              .withOpacity(0.24)
+                                                          : theme.accentColor
+                                                              .withOpacity(
+                                                                  0.09),
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               8),
                                                       border: Border(
                                                           left: BorderSide(
-                                                              color:
-                                                                  accentOnSurface,
+                                                              color: theme
+                                                                  .accentOnSurface,
                                                               width: 3)),
                                                     ),
                                                     child: Column(
@@ -2502,8 +2844,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .bold,
-                                                                color:
-                                                                    accentOnSurface)),
+                                                                color: theme
+                                                                    .accentOnSurface)),
                                                         const SizedBox(
                                                             height: 2),
                                                         Text(
@@ -2520,13 +2862,18 @@ class _ChatScreenState extends State<ChatScreen> {
                                                                 .notoSansBengali(
                                                                     fontSize:
                                                                         12,
-                                                                    color: palette
-                                                                        .secondaryText)),
+                                                                    color:
+                                                                        metaTextColor)),
                                                       ],
                                                     ),
                                                   ),
                                                 _buildMessageContent(
-                                                    data, barColor, palette),
+                                                  data,
+                                                  theme.accentColor,
+                                                  bubbleTextColor,
+                                                  metaTextColor,
+                                                  palette,
+                                                ),
                                                 const SizedBox(height: 4),
                                                 Row(
                                                   mainAxisSize:
@@ -2566,7 +2913,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                                               : FontWeight
                                                                   .normal,
                                                           color: isSeen
-                                                              ? accentOnSurface
+                                                              ? theme
+                                                                  .accentOnSurface
                                                               : metaTextColor,
                                                         ),
                                                       ),
@@ -2577,8 +2925,13 @@ class _ChatScreenState extends State<ChatScreen> {
                                             ),
                                           ),
                                         ),
-                                        _buildReactionBadges(doc, data, isMe,
-                                            barColor, palette),
+                                        _buildReactionBadges(
+                                          doc,
+                                          data,
+                                          isMe,
+                                          theme.accentColor,
+                                          palette,
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -2607,9 +2960,9 @@ class _ChatScreenState extends State<ChatScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 14, vertical: 8),
                               decoration: BoxDecoration(
-                                color: palette.cardBackground,
+                                color: theme.receivedBubbleColor,
                                 border: Border.all(
-                                  color: palette.cardBorder,
+                                  color: theme.receivedBubbleBorder,
                                   width: 1.0,
                                 ),
                                 borderRadius: const BorderRadius.only(
@@ -2620,7 +2973,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ),
                               ),
                               child: _AnimatedWaitIndicator(
-                                  color: accentOnSurface),
+                                  color: theme.accentOnSurface),
                             ),
                           );
                         },
@@ -2635,16 +2988,17 @@ class _ChatScreenState extends State<ChatScreen> {
                           if (docs.isEmpty) return const SizedBox.shrink();
                           return GestureDetector(
                             onTap: () => _openPendingScheduledList(
-                                docs, barColor, palette),
+                                docs, theme.accentColor, palette),
                             child: Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 14, vertical: 7),
-                              color: barColor.withOpacity(isDark ? 0.22 : 0.12),
+                              color: theme.accentColor
+                                  .withOpacity(isDark ? 0.25 : 0.14),
                               child: Row(
                                 children: [
                                   Icon(Icons.schedule_send_rounded,
-                                      size: 16, color: accentOnSurface),
+                                      size: 16, color: theme.accentOnSurface),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
@@ -2656,7 +3010,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ),
                                   ),
                                   Icon(Icons.chevron_right,
-                                      size: 18, color: accentOnSurface),
+                                      size: 18, color: theme.accentOnSurface),
                                 ],
                               ),
                             ),
@@ -2668,10 +3022,10 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 6),
                           decoration: BoxDecoration(
-                            color: palette.cardBackground,
+                            color: theme.inputBarBg,
                             border: Border(
                               top: BorderSide(
-                                color: palette.cardBorder,
+                                color: theme.inputBorderColor,
                                 width: 1.0,
                               ),
                             ),
@@ -2690,7 +3044,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border(
                                         left: BorderSide(
-                                            color: accentOnSurface, width: 4)),
+                                            color: theme.accentOnSurface,
+                                            width: 4)),
                                   ),
                                   child: Row(
                                     children: [
@@ -2704,7 +3059,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 style: TextStyle(
                                                     fontSize: 12,
                                                     fontWeight: FontWeight.bold,
-                                                    color: accentOnSurface)),
+                                                    color:
+                                                        theme.accentOnSurface)),
                                             const SizedBox(height: 2),
                                             Text(
                                                 _normalizeSpaces(
@@ -2736,7 +3092,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 children: [
                                   IconButton(
                                       icon: Icon(Icons.attach_file,
-                                          color: accentOnSurface),
+                                          color: theme.accentOnSurface),
                                       onPressed: _isUploading
                                           ? null
                                           : _pickAndSendFile),
@@ -2745,6 +3101,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                       key: const ValueKey('native_chat_input'),
                                       controller: _nativeInputController,
                                       palette: palette,
+                                      borderColor: theme.inputBorderColor,
                                       onChanged: _onTextChanged,
                                     ),
                                   ),
@@ -2752,10 +3109,21 @@ class _ChatScreenState extends State<ChatScreen> {
                                   GestureDetector(
                                     onLongPress: () =>
                                         _openScheduleMessageSheet(
-                                            barColor, palette),
-                                    child: CircleAvatar(
-                                      backgroundColor: barColor,
-                                      radius: 23,
+                                            theme.accentColor, palette),
+                                    child: Container(
+                                      width: 46,
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            theme.barEndColor,
+                                            theme.barStartColor,
+                                          ],
+                                        ),
+                                      ),
                                       child: IconButton(
                                         icon: const Icon(Icons.send,
                                             color: Colors.white, size: 20),
