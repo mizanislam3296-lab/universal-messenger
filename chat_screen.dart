@@ -19,6 +19,12 @@ import 'package:universal_messenger/theme/app_theme.dart';
 
 class _UploadCancelledException implements Exception {}
 
+class _ChatThemePreset {
+  final String name;
+  final Color? color;
+  const _ChatThemePreset(this.name, this.color);
+}
+
 class _NativeChatInputController {
   MethodChannel? _channel;
   String _text = '';
@@ -274,19 +280,15 @@ class _ResolvedChatTheme {
       }
     }
 
-    // যেকোনো কাস্টম/প্যাস্টেল থিম কালার থেকে ডার্ক ও লাইট মোডে সামঞ্জস্যপূর্ণ রিচ শেড তৈরি
     final hsl = HSLColor.fromColor(rawThemeColor);
     final bool isNeutral = hsl.saturation < 0.14;
     final double hue = isNeutral ? 218.0 : hsl.hue;
     final double sat = isNeutral ? 0.55 : hsl.saturation.clamp(0.48, 0.86);
 
     if (isDark) {
-      final barStart =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.22).toColor();
-      final barEnd =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.34).toColor();
-      final accent =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.44).toColor();
+      final barStart = HSLColor.fromAHSL(1.0, hue, sat, 0.22).toColor();
+      final barEnd = HSLColor.fromAHSL(1.0, hue, sat, 0.34).toColor();
+      final accent = HSLColor.fromAHSL(1.0, hue, sat, 0.44).toColor();
       final accentLight =
           HSLColor.fromAHSL(1.0, hue, (sat + 0.08).clamp(0.0, 1.0), 0.68)
               .toColor();
@@ -296,12 +298,9 @@ class _ResolvedChatTheme {
       final bgBottom =
           HSLColor.fromAHSL(1.0, hue, (sat * 0.50).clamp(0.18, 0.50), 0.11)
               .toColor();
-      final sentStart =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.30).toColor();
-      final sentEnd =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.22).toColor();
-      final sentBorder =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.48).toColor();
+      final sentStart = HSLColor.fromAHSL(1.0, hue, sat, 0.30).toColor();
+      final sentEnd = HSLColor.fromAHSL(1.0, hue, sat, 0.22).toColor();
+      final sentBorder = HSLColor.fromAHSL(1.0, hue, sat, 0.48).toColor();
       final sentMeta =
           HSLColor.fromAHSL(1.0, hue, (sat * 0.65).clamp(0.2, 0.75), 0.82)
               .toColor();
@@ -335,12 +334,9 @@ class _ResolvedChatTheme {
         inputBorderColor: recvBorder,
       );
     } else {
-      final barStart =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.38).toColor();
-      final barEnd =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.48).toColor();
-      final accent =
-          HSLColor.fromAHSL(1.0, hue, sat, 0.42).toColor();
+      final barStart = HSLColor.fromAHSL(1.0, hue, sat, 0.38).toColor();
+      final barEnd = HSLColor.fromAHSL(1.0, hue, sat, 0.48).toColor();
+      final accent = HSLColor.fromAHSL(1.0, hue, sat, 0.42).toColor();
       final bgTop =
           HSLColor.fromAHSL(1.0, hue, (sat * 0.45).clamp(0.2, 0.55), 0.96)
               .toColor();
@@ -428,14 +424,14 @@ class _ChatScreenState extends State<ChatScreen> {
     '🔥',
   ];
 
-  static const List> _chatThemePresets = [
-    {'name': 'Royal Blue', 'color': null},
-    {'name': 'Emerald', 'color': Color(0xFF059669)},
-    {'name': 'Violet', 'color': Color(0xFF7C3AED)},
-    {'name': 'Rose Pink', 'color': Color(0xFFE11D48)},
-    {'name': 'Ocean Teal', 'color': Color(0xFF0891B2)},
-    {'name': 'Amber Gold', 'color': Color(0xFFD97706)},
-    {'name': 'Crimson', 'color': Color(0xFFDC2626)},
+  static const List<_ChatThemePreset> _chatThemePresets = [
+    _ChatThemePreset('Royal Blue', null),
+    _ChatThemePreset('Emerald', Color(0xFF059669)),
+    _ChatThemePreset('Violet', Color(0xFF7C3AED)),
+    _ChatThemePreset('Rose Pink', Color(0xFFE11D48)),
+    _ChatThemePreset('Ocean Teal', Color(0xFF0891B2)),
+    _ChatThemePreset('Amber Gold', Color(0xFFD97706)),
+    _ChatThemePreset('Crimson', Color(0xFFDC2626)),
   ];
 
   static String _normalizeSpaces(String raw) {
@@ -608,13 +604,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 spacing: 10,
                 runSpacing: 10,
                 children: _chatThemePresets.map((preset) {
-                  final Color targetColor = (preset['color'] as Color?) ??
-                      AppSettingsController.defaultChatBgColor;
+                  final Color targetColor =
+                      preset.color ?? AppSettingsController.defaultChatBgColor;
                   final bool isSelected =
                       AppSettingsController.chatThemeColor.value.value ==
                           targetColor.value;
-                  final Color swatchColor = (preset['color'] as Color?) ??
-                      const Color(0xFF0057FF);
+                  final Color swatchColor =
+                      preset.color ?? const Color(0xFF0057FF);
 
                   return InkWell(
                     borderRadius: BorderRadius.circular(24),
@@ -658,7 +654,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            preset['name'] as String,
+                            preset.name,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: isSelected
