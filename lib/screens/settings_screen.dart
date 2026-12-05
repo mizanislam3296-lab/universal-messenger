@@ -605,6 +605,7 @@ class NotificationAndPresenceService {
   static String? _lastNotifiedCallId;
   static bool _initialChatsLoaded = false;
   static final Map<String, int> _lastChatMsgMillis = {};
+  static final ValueNotifier<int> _presenceClockTick = ValueNotifier<int>(0);
 
   static void Function(Map<String, dynamic> callData, {bool autoAccept})? onIncomingCallTrigger;
   static void Function(Map<String, dynamic> callData)? onIncomingCallDeclinedFromNotification;
@@ -615,6 +616,7 @@ class NotificationAndPresenceService {
   static StreamSubscription<QuerySnapshot>? _chatSub;
   static StreamSubscription<String>? _fcmTokenRefreshSub;
   static Timer? _heartbeatTimer;
+  static Timer? _uiTickTimer;
 
   static Future<void> requestBatteryUnrestricted() async {
     try {
@@ -849,6 +851,13 @@ class NotificationAndPresenceService {
       if (isAppInForeground) setOnlineStatus(true);
     });
 
+    _uiTickTimer?.cancel();
+    _uiTickTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (isAppInForeground) {
+        _presenceClockTick.value++;
+      }
+    });
+
     ScheduledMessageService.start();
     _listenIncomingCalls(user.uid);
     _listenIncomingMessages(user.uid);
@@ -858,6 +867,7 @@ class NotificationAndPresenceService {
     isAppInForeground = inForeground;
     setOnlineStatus(inForeground);
     if (inForeground) {
+      _presenceClockTick.value++;
       ScheduledMessageService.checkAndSendDueMessages();
     }
   }
@@ -891,6 +901,7 @@ class NotificationAndPresenceService {
     ScheduledMessageService.stop();
     await setOnlineStatus(false);
     _heartbeatTimer?.cancel();
+    _uiTickTimer?.cancel();
     await _callSub?.cancel();
     await _chatSub?.cancel();
     _callSub = null;
@@ -913,9 +924,9 @@ class NotificationAndPresenceService {
   static bool isUserActive(Map<String, dynamic>? data) {
     if (data == null || data['isOnline'] != true) return false;
     final lastSeen = data['lastSeen'];
-    if (lastSeen is! Timestamp) return true;
+    if (lastSeen is! Timestamp) return false;
     final diffSeconds = DateTime.now().difference(lastSeen.toDate()).inSeconds;
-    return diffSeconds >= -25 && diffSeconds <= 35;
+    return diffSeconds >= -120 && diffSeconds <= 45;
   }
 
   static String formatLastSeen(Map<String, dynamic>? data) {
@@ -1151,13 +1162,16 @@ class NotificationAndPresenceService {
     );
   }
 
-  static Widget buildUserAvatarWithStatus({required String userId, required Widget avatar, double dotSize = 13, bool showOfflineTime = true}) {
+  static Widget buildUserAvatarWithStatus({
+    required String userId,
+    required Widget avatar,
+    double dotSize = 13,
+    bool showOfflineTime = true,
+  }) {
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance.collection('users').doc(userId).snapshots(),
       builder: (context, snapshot) {
         final data = snapshot.data?.data() as Map<String, dynamic>?;
-        final isActive = isUserActive(data);
-        final shortAgo = showOfflineTime ? formatLastSeenShort(data) : '';
         final photoUrl = (data?['photoUrl'] ??
                 data?['photoURL'] ??
                 data?['profilePic'] ??
@@ -1171,47 +1185,59 @@ class NotificationAndPresenceService {
             : avatar;
 
         final palette = AppTheme.of(context);
+        final greenColor =
+            palette.isDark ? const Color(0xFF00E676) : const Color(0xFF16A34A);
 
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            effectiveAvatar,
-            if (isActive)
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: Container(
-                  width: dotSize,
-                  height: dotSize,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF22C55E),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: palette.cardBackground, width: 2),
-                  ),
-                ),
-              )
-            else if (shortAgo.isNotEmpty)
-              Positioned(
-                right: -2,
-                bottom: -2,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: palette.isDark ? const Color(0xFF0B172A) : const Color(0xFFE8F0FF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: palette.cardBackground, width: 1.5),
-                  ),
-                  child: Text(
-                    shortAgo,
-                    style: TextStyle(
-                      color: palette.primaryBlue,
-                      fontSize: 9,
-                      fontWeight: FontWeight.bold,
+        return ValueListenableBuilder<int>(
+          valueListenable: _presenceClockTick,
+          builder: (context, _, __) {
+            final isActive = isUserActive(data);
+            final shortAgo = showOfflineTime ? formatLastSeenShort(data) : '';
+
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                effectiveAvatar,
+                if (isActive)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: dotSize,
+                      height: dotSize,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF22C55E),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: palette.cardBackground, width: 2),
+                      ),
+                    ),
+                  )
+                else if (shortAgo.isNotEmpty)
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: palette.isDark
+                            ? const Color(0xFF071324)
+                            : const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: palette.cardBackground, width: 1.5),
+                      ),
+                      child: Text(
+                        shortAgo,
+                        style: TextStyle(
+                          color: greenColor,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
