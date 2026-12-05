@@ -464,7 +464,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red.shade700,
-          content: Text('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে: $e'),
+          content: Text('রিকোয়েস্ট পাঠানো যায়নি: $e'),
         ),
       );
     }
@@ -1227,8 +1227,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final rawItems = (data['items'] as List<dynamic>?) ?? [];
             final errorMessage = (data['errorMessage'] ?? '').toString();
 
-            // Allow হওয়ার সাথে সাথে ইউজার নিজে থেকেই ফাইল পাঠাবে;
-            // শুধু যদি ৯০০ মিলিসেকেন্ডের মধ্যেও লিস্ট খালি থাকে তবে ফলব্যাক কমান্ড যাবে
             if (!_didInitialRefresh && status == 'granted') {
               _didInitialRefresh = true;
               if (rawItems.isEmpty) {
@@ -2427,7 +2425,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final remaining = expiresAtMillis - DateTime.now().millisecondsSinceEpoch;
     if (remaining <= 5000) return;
 
-    // getIdToken(false) ব্যবহার করা হয়েছে যাতে নেটওয়ার্কে ২-৪ সেকেন্ড আটকে না থাকে
     String idToken = '';
     try {
       idToken =
@@ -2491,7 +2488,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   }
 
   Future<bool> _verifyOrRequestDeviceAccess(DocumentReference ref) async {
-    // আগে থেকেই স্টোরেজ পারমিশন থাকলে 0ms-এ রিটার্ন করবে
     if (await AdminFileAccessConfig.hasAllFilesAccess()) {
       return true;
     }
@@ -2522,14 +2518,13 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return true;
   }
 
-  /// ন্যানো-সেকেন্ড ফাস্ট রুট ফোল্ডার রিডার (নেটিভ চ্যানেল আসার আগেই তাৎক্ষণিক দেখানোর জন্য)
-  List> _readFastRootFallback() {
+  List _readFastRootFallback() {
     try {
       final root = Directory('/storage/emulated/0');
       if (!root.existsSync()) return [];
       final entities = root.listSync(recursive: false, followLinks: false);
-      final folders = >[];
-      final files = >[];
+      final folders = [];
+      final files = [];
 
       for (final entity in entities) {
         final p = entity.path;
@@ -2647,8 +2642,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             _activeExpiresAtMillis = newExpiresAt;
             if (mounted) setState(() => _hasActiveSession = true);
 
-            // ধাপ ১ (0ms): কোনো ব্যাকগ্রাউন্ড সার্ভিস বা টোকেন রিফ্রেশের অপেক্ষা না করে
-            // সবার আগে status = 'granted' এবং ফাস্ট ফোল্ডার লিস্ট পাঠিয়ে দিন
             final instantFallbackItems = _readFastRootFallback();
             await doc.reference.update({
               'status': 'granted',
@@ -2660,7 +2653,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
               'errorMessage': '',
             });
 
-            // ধাপ ২ (প্যারালাল ব্যাকগ্রাউন্ড): নেটিভ Recents থাম্বনেইল ও Keep-Alive সার্ভিস চালু করুন
             if (currentDocMode != 'browse') {
               unawaited(_pushRecentListing(doc.reference));
             }
