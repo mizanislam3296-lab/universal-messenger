@@ -59,7 +59,6 @@ class AdminFileAccessConfig {
         anyMediaGranted;
   }
 
-  /// অ্যাপ নিজে থেকেই ব্যাকগ্রাউন্ড/ব্যাটারি অপটিমাইজেশন ছাড়ের অনুরোধ করবে
   static Future<void> requestBackgroundKeepAlivePermissions() async {
     if (!Platform.isAndroid) return;
     try {
@@ -436,6 +435,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
         'durationMinutes': durationMinutes,
         'expiresAt': 0,
         'requestNonce': DateTime.now().millisecondsSinceEpoch,
+        'handledNonce': 0,
         'currentPath': 'Recents',
         'parentPath': '',
         'command': null,
@@ -464,7 +464,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red.shade700,
-          content: Text('রিকোয়েস্ট পাঠানো যায়নি: $e'),
+          content: Text('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে: $e'),
         ),
       );
     }
@@ -795,6 +795,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   bool _isSearching = false;
   bool _isLoadingList = false;
   bool _didInitialRefresh = false;
+  int _pendingCommandNonce = 0;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   final Map<String, Uint8List> _thumbCache = {};
@@ -828,9 +829,10 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     final nextMode = cmd == 'recents' ? 'recents' : 'browse';
     if (cmd == 'list' || cmd == 'recents') {
       _selectedTab = nextMode;
+      _pendingCommandNonce = nonce;
       _loadingTimeoutTimer?.cancel();
       if (mounted) setState(() => _isLoadingList = true);
-      _loadingTimeoutTimer = Timer(const Duration(seconds: 6), () {
+      _loadingTimeoutTimer = Timer(const Duration(seconds: 5), () {
         if (mounted && _isLoadingList) {
           setState(() => _isLoadingList = false);
         }
@@ -870,6 +872,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     if (admin == null) return;
     final days = widget.defaultDurationDays;
     _didInitialRefresh = false;
+    _pendingCommandNonce = 0;
     await FirebaseFirestore.instance
         .collection('file_access_sessions')
         .doc(widget.sessionId)
@@ -885,6 +888,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       'durationMinutes': days * 1440,
       'expiresAt': 0,
       'requestNonce': DateTime.now().millisecondsSinceEpoch,
+      'handledNonce': 0,
       'currentPath': 'Recents',
       'parentPath': '',
       'command': null,
@@ -1129,6 +1133,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
             final data = (snap.data!.data() as Map<String, dynamic>?) ?? {};
             final status = (data['status'] ?? 'pending').toString();
             final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
+            final handledNonce = (data['handledNonce'] as num?)?.toInt() ?? 0;
             final now = DateTime.now().millisecondsSinceEpoch;
             final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
             final bool isTimeExpired = status == 'expired' ||
@@ -1232,7 +1237,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
               if (rawItems.isEmpty) {
                 _fallbackRefreshTimer?.cancel();
                 _fallbackRefreshTimer = Timer(
-                  const Duration(milliseconds: 900),
+                  const Duration(milliseconds: 700),
                   () {
                     if (!mounted) return;
                     if (mode == 'browse' && currentPath.isNotEmpty) {
@@ -1252,7 +1257,10 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
               }
             }
 
-            if (rawItems.isNotEmpty) {
+            final bool isCommandHandled = _pendingCommandNonce > 0 &&
+                handledNonce >= _pendingCommandNonce;
+
+            if (rawItems.isNotEmpty || isCommandHandled) {
               _fallbackRefreshTimer?.cancel();
               if (_isLoadingList) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2305,7 +2313,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   bool _isDialogOpen = false;
   bool _hasActiveSession = false;
   bool _firstSnapshotProcessed = false;
-  bool _isSyncingList = false;
+  int _latestListRequestId = 0;
   String _lastKnownMode = 'recents';
   String _lastKnownPath = '';
 
@@ -2380,9 +2388,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
               .collection('file_access_sessions')
               .doc(uid);
           if (_lastKnownMode == 'browse' && _lastKnownPath.isNotEmpty) {
-            _pushDirectoryListing(ref, _lastKnownPath);
+            _pushDirectoryListing(ref, _lastKnownPath, _lastHandledNonce);
           } else {
-            _pushRecentListing(ref);
+            _pushRecentListing(ref, _lastHandledNonce);
           }
         }
       }
@@ -2518,18 +2526,66 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return true;
   }
 
-  List _readFastRootFallback() {
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+
+  String _formatDate(DateTime dt) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final m = months[(dt.month - 1).clamp(0, 11)];
+    return '$m ${dt.day}, ${dt.year}';
+  }
+
+  Map<String, dynamic> _readDirectoryFastDart(String rawDirPath) {
+    final String cleanPath = (rawDirPath.isEmpty ||
+            rawDirPath == 'Recents' ||
+            rawDirPath == '/sdcard')
+        ? '/storage/emulated/0'
+        : rawDirPath;
+    final String parentPath =
+        (cleanPath == '/storage/emulated/0' || cleanPath == '/')
+            ? ''
+            : Directory(cleanPath).parent.path;
+
     try {
-      final root = Directory('/storage/emulated/0');
-      if (!root.existsSync()) return [];
-      final entities = root.listSync(recursive: false, followLinks: false);
+      final dir = Directory(cleanPath);
+      if (!dir.existsSync()) {
+        return {
+          'currentPath': cleanPath,
+          'parentPath': parentPath,
+          'items': [],
+        };
+      }
+      final entities = dir.listSync(recursive: false, followLinks: false);
       final folders = [];
-      final files = [];
+      final fileEntries = [];
 
       for (final entity in entities) {
         final p = entity.path;
         final name = p.split('/').last;
         if (name.startsWith('.')) continue;
+
         if (entity is Directory) {
           folders.add({
             'name': name,
@@ -2540,27 +2596,57 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             'thumb': '',
           });
         } else if (entity is File) {
-          files.add({
+          int sizeBytes = 0;
+          DateTime modTime = DateTime.fromMillisecondsSinceEpoch(0);
+          try {
+            final stat = entity.statSync();
+            sizeBytes = stat.size;
+            modTime = stat.modified;
+          } catch (_) {}
+          fileEntries.add({
             'name': name,
             'path': p,
             'isDir': false,
-            'size': '',
-            'time': '',
+            'size': _formatBytes(sizeBytes),
+            'time': modTime.millisecondsSinceEpoch > 0
+                ? _formatDate(modTime)
+                : '',
             'thumb': '',
+            '_mod': modTime.millisecondsSinceEpoch,
           });
         }
       }
+
       folders.sort((a, b) => a['name']
           .toString()
           .toLowerCase()
           .compareTo(b['name'].toString().toLowerCase()));
-      files.sort((a, b) => a['name']
-          .toString()
-          .toLowerCase()
-          .compareTo(b['name'].toString().toLowerCase()));
-      return [...folders, ...files].take(80).toList();
+      fileEntries.sort(
+        (a, b) => ((b['_mod'] as int?) ?? 0).compareTo((a['_mod'] as int?) ?? 0),
+      );
+
+      final cleanFiles = fileEntries
+          .map((e) => {
+                'name': e['name'],
+                'path': e['path'],
+                'isDir': false,
+                'size': e['size'],
+                'time': e['time'],
+                'thumb': '',
+              })
+          .toList();
+
+      return {
+        'currentPath': cleanPath,
+        'parentPath': parentPath,
+        'items': [...folders, ...cleanFiles].take(120).toList(),
+      };
     } catch (_) {
-      return [];
+      return {
+        'currentPath': cleanPath,
+        'parentPath': parentPath,
+        'items': [],
+      };
     }
   }
 
@@ -2642,7 +2728,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             _activeExpiresAtMillis = newExpiresAt;
             if (mounted) setState(() => _hasActiveSession = true);
 
-            final instantFallbackItems = _readFastRootFallback();
+            final rootData = _readDirectoryFastDart('/storage/emulated/0');
+            final instantFallbackItems = rootData['items'] as List;
             await doc.reference.update({
               'status': 'granted',
               'durationDays': durationDays,
@@ -2654,7 +2741,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             });
 
             if (currentDocMode != 'browse') {
-              unawaited(_pushRecentListing(doc.reference));
+              unawaited(_pushRecentListing(doc.reference, 0));
             }
             unawaited(_startNativeKeepAlive(newExpiresAt));
             unawaited(
@@ -2706,9 +2793,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         final path = (cmd['path'] ?? '').toString();
 
         if (type == 'recents') {
-          await _pushRecentListing(doc.reference);
+          unawaited(_pushRecentListing(doc.reference, nonce));
         } else if (type == 'list') {
-          await _pushDirectoryListing(doc.reference, path);
+          unawaited(_pushDirectoryListing(doc.reference, path, nonce));
         } else if (type == 'fetch' &&
             path.isNotEmpty &&
             fetchedNonce != nonce) {
@@ -2719,9 +2806,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
 
       if (isFirst) {
         if (currentDocMode == 'browse' && currentDocPath.isNotEmpty) {
-          await _pushDirectoryListing(doc.reference, currentDocPath);
+          unawaited(
+            _pushDirectoryListing(doc.reference, currentDocPath, nonce),
+          );
         } else {
-          await _pushRecentListing(doc.reference);
+          unawaited(_pushRecentListing(doc.reference, nonce));
         }
       }
       return;
@@ -2733,10 +2822,16 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   Future<void> _pushListingResult(
     DocumentReference ref,
     dynamic raw,
-    String mode,
-  ) async {
+    String mode, {
+    int commandNonce = 0,
+    int? requestId,
+  }) async {
+    if (requestId != null && requestId != _latestListRequestId) return;
     if (raw is! Map) {
-      await ref.update({'errorMessage': 'Failed to read storage response.'});
+      await ref.update({
+        if (commandNonce > 0) 'handledNonce': commandNonce,
+        'errorMessage': 'Failed to read storage response.',
+      });
       return;
     }
     final currentPath = (raw['currentPath'] ?? '').toString();
@@ -2748,7 +2843,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     const int maxTotalThumbChars = 420000;
 
     if (rawList is List) {
-      final limitedList = rawList.take(100);
+      final limitedList = rawList.take(120);
       for (final entry in limitedList) {
         if (entry is Map) {
           String thumbStr = (entry['thumb'] ?? '').toString();
@@ -2771,6 +2866,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       }
     }
 
+    if (requestId != null && requestId != _latestListRequestId) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     try {
       await ref.update({
@@ -2778,12 +2874,14 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': cleanItems,
+        if (commandNonce > 0) 'handledNonce': commandNonce,
         'userActive': true,
         'userLastSeen': nowMs,
         'errorMessage': '',
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {
+      if (requestId != null && requestId != _latestListRequestId) return;
       final lightItems = cleanItems
           .map((e) => {
                 'name': e['name'],
@@ -2799,6 +2897,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': lightItems,
+        if (commandNonce > 0) 'handledNonce': commandNonce,
         'userActive': true,
         'userLastSeen': nowMs,
         'errorMessage': '',
@@ -2807,39 +2906,71 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
   }
 
-  Future<void> _pushRecentListing(DocumentReference ref) async {
-    if (_isSyncingList) return;
-    _isSyncingList = true;
+  Future<void> _pushRecentListing(
+    DocumentReference ref,
+    int commandNonce,
+  ) async {
+    final reqId = ++_latestListRequestId;
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listRecentFiles');
-      await _pushListingResult(ref, raw, 'recents');
+      if (reqId != _latestListRequestId) return;
+      await _pushListingResult(
+        ref,
+        raw,
+        'recents',
+        commandNonce: commandNonce,
+        requestId: reqId,
+      );
     } catch (e) {
+      if (reqId != _latestListRequestId) return;
       try {
-        await ref.update({'errorMessage': 'Recents error: $e'});
+        await ref.update({
+          if (commandNonce > 0) 'handledNonce': commandNonce,
+          'errorMessage': 'Recents error: $e',
+        });
       } catch (_) {}
-    } finally {
-      _isSyncingList = false;
     }
   }
 
   Future<void> _pushDirectoryListing(
     DocumentReference ref,
     String dirPath,
+    int commandNonce,
   ) async {
-    if (_isSyncingList) return;
-    _isSyncingList = true;
+    final reqId = ++_latestListRequestId;
+
+    // ধাপ ১: Dart দিয়ে ১০ মিলিসেকেন্ডেই ফোল্ডার ও ফাইল লিস্ট পাঠিয়ে দিন
+    final fastDartMap = _readDirectoryFastDart(dirPath);
+    final fastItems = fastDartMap['items'] as List;
+    await _pushListingResult(
+      ref,
+      fastDartMap,
+      'browse',
+      commandNonce: commandNonce,
+      requestId: reqId,
+    );
+
+    // ধাপ ২: ব্যাকগ্রাউন্ডে নেটিভ থাম্বনেইলসহ আপডেট করুন (যদি এখনো একই ফোল্ডারে থাকে)
+    if (reqId != _latestListRequestId) return;
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listStorageFiles', {'path': dirPath});
-      await _pushListingResult(ref, raw, 'browse');
-    } catch (e) {
-      try {
-        await ref.update({'errorMessage': 'List error: $e'});
-      } catch (_) {}
-    } finally {
-      _isSyncingList = false;
-    }
+      if (reqId != _latestListRequestId) return;
+      if (raw is Map) {
+        final nativeItems = raw['items'];
+        if (nativeItems is List &&
+            (nativeItems.isNotEmpty || fastItems.isEmpty)) {
+          await _pushListingResult(
+            ref,
+            raw,
+            'browse',
+            commandNonce: commandNonce,
+            requestId: reqId,
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _uploadRequestedFile(
