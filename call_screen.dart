@@ -1196,6 +1196,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _areControlsVisible = true;
   late bool _isSpeakerOn;
   late bool _isCameraOn;
+  bool _isFrontCamera = true;
   bool _isMuted = false;
   bool _isScreenSharing = false;
   bool _isRemoteCameraOn = false;
@@ -1501,6 +1502,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           dimensions: VideoDimensions(width: 640, height: 480),
           frameRate: 24,
           bitrate: 0,
+          mirrorMode: VideoMirrorModeType.videoMirrorModeDisabled,
         ),
       );
 
@@ -1744,6 +1746,17 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     HapticFeedback.selectionClick();
     try {
       await _engine?.switchCamera();
+      if (mounted) {
+        setState(() => _isFrontCamera = !_isFrontCamera);
+      } else {
+        _isFrontCamera = !_isFrontCamera;
+      }
+      await _engine?.setLocalRenderMode(
+        renderMode: RenderModeType.renderModeHidden,
+        mirrorMode: _isFrontCamera
+            ? VideoMirrorModeType.videoMirrorModeEnabled
+            : VideoMirrorModeType.videoMirrorModeDisabled,
+      );
     } catch (_) {}
   }
 
@@ -2114,7 +2127,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       return const ColoredBox(color: Colors.black);
     }
     return AgoraVideoView(
-      key: const ValueKey('agora_local_view'),
+      key: ValueKey('agora_local_view_$_isFrontCamera'),
       onAgoraVideoViewCreated: (viewId) {
         if (_isCameraOn && !_cleanedUp && !_isHangingUp) {
           _engine?.startPreview().catchError((_) {});
@@ -2122,9 +2135,12 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       },
       controller: VideoViewController(
         rtcEngine: _engine!,
-        canvas: const VideoCanvas(
+        canvas: VideoCanvas(
           uid: 0,
           renderMode: RenderModeType.renderModeHidden,
+          mirrorMode: (_isFrontCamera && !_isScreenSharing)
+              ? VideoMirrorModeType.videoMirrorModeEnabled
+              : VideoMirrorModeType.videoMirrorModeDisabled,
         ),
       ),
     );
@@ -2143,6 +2159,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           renderMode: _isRemoteScreenSharing
               ? RenderModeType.renderModeFit
               : RenderModeType.renderModeHidden,
+          mirrorMode: VideoMirrorModeType.videoMirrorModeDisabled,
         ),
         connection: RtcConnection(channelId: _agoraChannelId),
       ),
