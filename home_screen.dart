@@ -50,7 +50,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bootHomeServices() async {
-    await CallCleanupCoordinator.cleanupOnFreshAppLaunch();
+    await NotificationAndPresenceService.primeNotificationLaunchData();
+
+    final hasPendingOrFreshCall =
+        NotificationAndPresenceService.pendingCallData != null ||
+            NotificationAndPresenceService.isInActiveCall ||
+            await NotificationAndPresenceService.hasFreshIncomingCall();
+
+    if (!hasPendingOrFreshCall) {
+      await CallCleanupCoordinator.cleanupOnFreshAppLaunch();
+    }
 
     await AppSettingsController.load();
     if (AppSettingsController.notificationsEnabled.value) {
@@ -62,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _listenForAppUpdates();
     _setupFcmCallTapHandlers();
 
+    _consumePendingCallIfAny();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _consumePendingCallIfAny();
     });
@@ -127,7 +137,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null ||
         !mounted ||
-        NotificationAndPresenceService.isInActiveCall) {
+        NotificationAndPresenceService.isInActiveCall ||
+        _activeIncomingCallId != null) {
       return;
     }
     try {
@@ -147,7 +158,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
 
       final callId = (data['callId'] ?? '').toString();
-      if (callId.isEmpty) return;
+      if (callId.isEmpty ||
+          NotificationAndPresenceService.isCallHandled(callId)) {
+        return;
+      }
       _handleIncomingCallTrigger({
         'type': 'call',
         'callId': callId,
@@ -169,6 +183,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final isVideo =
         callData['isVideo'] == true || callData['isVideo'] == 'true';
 
+    NotificationAndPresenceService.markCallHandled(callId, inCall: false);
     NotificationAndPresenceService.stopNativeCallRingtone();
     await NotificationAndPresenceService.clearCallNotifications();
 
@@ -205,8 +220,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final callId = (callData['callId'] ?? '').toString();
     if (callId.isEmpty) return;
-    if (NotificationAndPresenceService.isInActiveCall) return;
-    if (!autoAccept && _activeIncomingCallId == callId) return;
+    if (!autoAccept &&
+        (NotificationAndPresenceService.isInActiveCall ||
+            _activeIncomingCallId == callId)) {
+      return;
+    }
 
     final chatId = (callData['chatId'] ?? '').toString();
     final callerId = (callData['callerId'] ?? '').toString();
@@ -216,21 +234,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         callData['isVideo'] == true || callData['isVideo'] == 'true';
 
     if (autoAccept) {
-      _activeIncomingCallId = null;
+      NotificationAndPresenceService.markCallHandled(callId, inCall: true);
       NotificationAndPresenceService.stopNativeCallRingtone();
       await NotificationAndPresenceService.clearCallNotifications();
 
-      await FirebaseFirestore.instance
-          .collection('calls')
-          .doc(currentUser.uid)
-          .set({
-        'callId': callId,
-        'status': 'accepted',
-      }, SetOptions(merge: true));
-      await CallLogHelper.markConnected(callId);
+      if (_activeIncomingCallId != null && mounted) {
+        _activeIncomingCallId = null;
+        Navigator.of(context).maybePop();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+
+      try {
+        await FirebaseFirestore.instance
+            .collection('calls')
+            .doc(currentUser.uid)
+            .set({
+          'callId': callId,
+          'status': 'accepted',
+        }, SetOptions(merge: true)).timeout(const Duration(seconds: 3));
+        await CallLogHelper.markConnected(callId)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
 
       if (!mounted) return;
-      Navigator.of(context).push(
+      await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => CallScreen(
             callID: callId,
@@ -247,6 +274,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
+    NotificationAndPresenceService.markCallHandled(callId, inCall: false);
     _activeIncomingCallId = callId;
     await Navigator.of(context).push(
       MaterialPageRoute(
