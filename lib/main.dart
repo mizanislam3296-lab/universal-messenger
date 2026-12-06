@@ -10,6 +10,7 @@ import 'package:universal_messenger/screens/verify_email_screen.dart';
 import 'package:universal_messenger/screens/home_screen.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
 import 'package:universal_messenger/screens/admin_file_access.dart';
+import 'package:universal_messenger/screens/call_screen.dart';
 import 'package:universal_messenger/theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -62,6 +63,11 @@ class UniversalMessengerApp extends StatelessWidget {
           themeMode: mode,
           theme: lightTheme,
           darkTheme: darkTheme,
+          builder: (context, child) {
+            return InAppCallOverlay(
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: const _LaunchSplashWrapper(child: AuthGate()),
         );
       },
