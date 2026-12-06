@@ -731,6 +731,20 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _startCall(bool isVideo) async {
+    if (InAppCallManager.hasActiveCall.value) {
+      if (InAppCallManager.activeOtherUserId == widget.receiverId) {
+        InAppCallManager.expand();
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('অন্য একটি কল ইতিমধ্যে চালু আছে। আগে সেটি শেষ করুন।'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
     final callId = '${_chatId}_${DateTime.now().millisecondsSinceEpoch}';
     final callerName = _currentUser.displayName ?? _currentUser.email ?? 'User';
     final callerEmail = _currentUser.email ?? '';
@@ -778,20 +792,23 @@ class _ChatScreenState extends State<ChatScreen> {
     );
 
     if (!mounted) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CallScreen(
-          callID: callId,
-          isVideoCall: isVideo,
-          receiverIdForCleanup: widget.receiverId,
-          callDocId: widget.receiverId,
-          chatId: _chatId,
-          otherUserId: widget.receiverId,
-          otherUserName: widget.receiverName,
-          otherUserEmail: widget.receiverEmail,
-          isCaller: true,
-        ),
+    InAppCallManager.startCall(
+      callId: callId,
+      otherUserName: widget.receiverName,
+      otherUserId: widget.receiverId,
+      isVideoCall: isVideo,
+      callWidget: CallScreen(
+        key: ValueKey('call_$callId'),
+        callID: callId,
+        isVideoCall: isVideo,
+        receiverIdForCleanup: widget.receiverId,
+        callDocId: widget.receiverId,
+        chatId: _chatId,
+        otherUserId: widget.receiverId,
+        otherUserName: widget.receiverName,
+        otherUserEmail: widget.receiverEmail,
+        isCaller: true,
+        isOverlayHosted: true,
       ),
     );
   }
