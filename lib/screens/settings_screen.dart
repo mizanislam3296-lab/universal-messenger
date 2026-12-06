@@ -598,11 +598,13 @@ class NotificationAndPresenceService {
   static const int ongoingCallNotificationId = 99002;
   static const String incomingCallNotificationTag = 'universal_incoming_call';
 
+  static bool _pluginInitialized = false;
   static bool _initialized = false;
   static bool isAppInForeground = true;
   static bool isInActiveCall = false;
   static String? activeChatId;
   static String? _lastNotifiedCallId;
+  static String? _handledActionCallId;
   static bool _initialChatsLoaded = false;
   static final Map<String, int> _lastChatMsgMillis = {};
   static final ValueNotifier<int> _presenceClockTick = ValueNotifier<int>(0);
@@ -617,6 +619,64 @@ class NotificationAndPresenceService {
   static StreamSubscription<String>? _fcmTokenRefreshSub;
   static Timer? _heartbeatTimer;
   static Timer? _uiTickTimer;
+
+  static void markCallHandled(String callId, {bool inCall = false}) {
+    if (callId.isEmpty) return;
+    _lastNotifiedCallId = callId;
+    _handledActionCallId = callId;
+    if (inCall) {
+      isInActiveCall = true;
+    }
+  }
+
+  static bool isCallHandled(String callId) {
+    return callId.isNotEmpty &&
+        (callId == _handledActionCallId || callId == _lastNotifiedCallId);
+  }
+
+  static Future<void> primeNotificationLaunchData() async {
+    if (_pluginInitialized) return;
+    _pluginInitialized = true;
+    await _notifications.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      ),
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
+    );
+    final android = _notifications.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+
+    final launchDetails = await _notifications.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp == true &&
+        launchDetails?.notificationResponse != null) {
+      _handleNotificationResponse(launchDetails!.notificationResponse!);
+    }
+  }
+
+  static Future<bool> hasFreshIncomingCall() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return false;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('calls')
+          .doc(uid)
+          .get()
+          .timeout(const Duration(seconds: 3));
+      final data = snap.data();
+      if (!snap.exists || data == null) return false;
+      final status = (data['status'] ?? '').toString();
+      if (status != 'ringing' && status != 'accepted') return false;
+      final ts = data['timestamp'] as Timestamp?;
+      if (ts != null &&
+          DateTime.now().difference(ts.toDate()).inSeconds > 55) {
+        return false;
+      }
+      return (data['callId'] ?? '').toString().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<void> requestBatteryUnrestricted() async {
     try {
@@ -690,16 +750,21 @@ class NotificationAndPresenceService {
       }
       if (type != 'call') return;
 
+      final callId = (map['callId'] ?? '').toString();
       stopNativeCallRingtone();
       clearCallNotifications();
 
       final actionId = (response.actionId ?? '').toString();
       if (actionId == 'decline') {
+        markCallHandled(callId, inCall: false);
+        if ((pendingCallData?['callId'] ?? '').toString() == callId) {
+          pendingCallData = null;
+          pendingAutoAccept = false;
+        }
         if (onIncomingCallDeclinedFromNotification != null) {
           onIncomingCallDeclinedFromNotification!(map);
         } else {
           final uid = FirebaseAuth.instance.currentUser?.uid;
-          final callId = (map['callId'] ?? '').toString();
           if (uid != null && callId.isNotEmpty) {
             FirebaseFirestore.instance.collection('calls').doc(uid).set({
               'callId': callId,
@@ -715,6 +780,8 @@ class NotificationAndPresenceService {
       }
 
       final autoAccept = actionId == 'accept';
+      markCallHandled(callId, inCall: autoAccept);
+
       if (onIncomingCallTrigger != null) {
         onIncomingCallTrigger!(map, autoAccept: autoAccept);
       } else {
@@ -815,24 +882,10 @@ class NotificationAndPresenceService {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     await AppSettingsController.load();
+    await primeNotificationLaunchData();
 
     if (!_initialized) {
       _initialized = true;
-      await _notifications.initialize(
-        const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        ),
-        onDidReceiveNotificationResponse: _handleNotificationResponse,
-      );
-      final android = _notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      await android?.requestNotificationsPermission();
-
-      final launchDetails = await _notifications.getNotificationAppLaunchDetails();
-      if (launchDetails?.didNotificationLaunchApp == true &&
-          launchDetails?.notificationResponse != null) {
-        _handleNotificationResponse(launchDetails!.notificationResponse!);
-      }
-
       _fcmTokenRefreshSub?.cancel();
       _fcmTokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
         if (AppSettingsController.notificationsEnabled.value && newToken.isNotEmpty) {
@@ -961,7 +1014,7 @@ class NotificationAndPresenceService {
       if (isInActiveCall) return;
 
       final callId = (data['callId'] ?? '').toString();
-      if (callId.isEmpty || callId == _lastNotifiedCallId) return;
+      if (callId.isEmpty || isCallHandled(callId)) return;
 
       _lastNotifiedCallId = callId;
       final callerName = (data['callerName'] ?? 'কেউ একজন').toString();
