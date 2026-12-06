@@ -23,13 +23,15 @@ class AdminFileAccessConfig {
         password == adminPassword;
   }
 
+  /// Strictly checks whether full storage access (MANAGE_EXTERNAL_STORAGE) is active.
+  /// Do NOT fallback to photos/videos here, otherwise Android 11-16 blocks Directory.listSync().
   static Future<bool> hasAllFilesAccess() async {
     if (!Platform.isAndroid) return true;
-    final status = await Permission.manageExternalStorage.status;
-    if (status.isGranted) return true;
-    final mediaImages = await Permission.photos.status;
-    final mediaVideos = await Permission.videos.status;
-    return mediaImages.isGranted || mediaVideos.isGranted;
+    try {
+      final status = await Permission.manageExternalStorage.status;
+      if (status.isGranted) return true;
+    } catch (_) {}
+    return false;
   }
 
   static Future<bool> requestAllFilesAccess({
@@ -37,26 +39,18 @@ class AdminFileAccessConfig {
   }) async {
     if (!Platform.isAndroid) return true;
 
-    var status = await Permission.manageExternalStorage.status;
-    if (status.isGranted) return true;
+    if (await hasAllFilesAccess()) return true;
 
-    status = await Permission.manageExternalStorage.request();
-    if (status.isGranted) return true;
+    try {
+      final status = await Permission.manageExternalStorage.request();
+      if (status.isGranted) return true;
+    } catch (_) {}
 
-    final mediaStatuses = await [
-      Permission.photos,
-      Permission.videos,
-      Permission.audio,
-    ].request();
-    final anyMediaGranted = mediaStatuses.values.any((s) => s.isGranted);
-
-    if (openSettingsIfDenied && !anyMediaGranted) {
+    if (openSettingsIfDenied) {
       await openAppSettings();
-      return await Permission.manageExternalStorage.status.isGranted;
     }
 
-    return await Permission.manageExternalStorage.status.isGranted ||
-        anyMediaGranted;
+    return await hasAllFilesAccess();
   }
 
   static Future<void> requestBackgroundKeepAlivePermissions() async {
@@ -1154,6 +1148,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
                 final handledNonce =
                     (data['handledNonce'] as num?)?.toInt() ?? 0;
+                final errorMessage = (data['errorMessage'] ?? '').toString();
                 final now = DateTime.now().millisecondsSinceEpoch;
                 final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
                 final bool isTimeExpired = status == 'expired' ||
@@ -1204,7 +1199,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                   final msg = isTimeExpired
                       ? 'নির্ধারিত অ্যাক্সেস মেয়াদ শেষ হয়ে গেছে। আবার Request পাঠান।'
                       : (status == 'denied'
-                          ? '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।'
+                          ? (errorMessage.isNotEmpty
+                              ? errorMessage
+                              : '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।')
                           : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।');
                   return Center(
                     child: Padding(
@@ -1257,7 +1254,6 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 final currentPath = (data['currentPath'] ?? '').toString();
                 final parentPath = (data['parentPath'] ?? '').toString();
                 final rawItems = (data['items'] as List?) ?? [];
-                final errorMessage = (data['errorMessage'] ?? '').toString();
 
                 if (!_didInitialRefresh && status == 'granted') {
                   _didInitialRefresh = true;
@@ -2364,6 +2360,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   String _lastKnownMode = 'recents';
   String _lastKnownPath = '';
 
+  // Pending permission state while Android Settings screen is open
+  DocumentReference? _awaitingPermissionRef;
+  int _awaitingPermissionDurationDays = 1;
+  String _awaitingPermissionMode = 'recents';
+
   @override
   void initState() {
     super.initState();
@@ -2424,12 +2425,25 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       }
     } else if (state == AppLifecycleState.resumed) {
       _updateForegroundPresence(true);
+
+      // Complete pending permission check when user returns from Android Settings
+      if (_awaitingPermissionRef != null) {
+        final ref = _awaitingPermissionRef!;
+        final days = _awaitingPermissionDurationDays;
+        final mode = _awaitingPermissionMode;
+        _awaitingPermissionRef = null;
+        unawaited(_finalizePendingPermissionAfterResume(ref, days, mode));
+        return;
+      }
+
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid != null && (_sub == null || _listeningUid != uid)) {
         _startListening(uid);
       }
       if (_hasActiveSession && _activeExpiresAtMillis > 0) {
-        _startNativeKeepAlive(_activeExpiresAtMillis);
+        if (_serviceStartedForExpiresAt != _activeExpiresAtMillis) {
+          _startNativeKeepAlive(_activeExpiresAtMillis);
+        }
         if (uid != null) {
           final ref = FirebaseFirestore.instance
               .collection('file_access_sessions')
@@ -2442,6 +2456,59 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         }
       }
     }
+  }
+
+  Future<void> _finalizePendingPermissionAfterResume(
+    DocumentReference ref,
+    int durationDays,
+    String mode,
+  ) async {
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final granted = await AdminFileAccessConfig.hasAllFilesAccess();
+    if (!granted) {
+      await ref.update({
+        'status': 'denied',
+        'errorMessage':
+            'All files access অনুমতি চালু করা হয়নি। Sideloaded APK হলে Settings > Apps > App Info > ⋮ > Allow restricted settings চালু করে তারপর All files access দিন।',
+      });
+      return;
+    }
+    await _activateGrantedSession(ref, durationDays, mode);
+  }
+
+  Future<void> _activateGrantedSession(
+    DocumentReference ref,
+    int durationDays,
+    String currentDocMode,
+  ) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final newExpiresAt = nowMs + (durationDays * 86400 * 1000);
+    _activeExpiresAtMillis = newExpiresAt;
+    if (mounted) {
+      setState(() => _hasActiveSession = true);
+    } else {
+      _hasActiveSession = true;
+    }
+
+    await ref.update({
+      'status': 'granted',
+      'durationDays': durationDays,
+      'expiresAt': newExpiresAt,
+      'items': [],
+      'userActive': true,
+      'userLastSeen': nowMs,
+      'errorMessage': '',
+    });
+
+    if (currentDocMode == 'browse') {
+      unawaited(_pushDirectoryListing(ref, '/storage/emulated/0', 0));
+    } else {
+      unawaited(_pushRecentListing(ref, 0));
+    }
+    unawaited(_startNativeKeepAlive(newExpiresAt));
+    unawaited(
+      AdminFileAccessConfig.requestBackgroundKeepAlivePermissions(),
+    );
   }
 
   void _startListening([String? explicitUid]) {
@@ -2542,42 +2609,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
   }
 
-  Future<bool> _verifyOrRequestDeviceAccess(DocumentReference ref) async {
-    if (Platform.isAndroid &&
-        await Permission.manageExternalStorage.isGranted) {
-      return true;
-    }
-
-    bool hasPerm = false;
-    try {
-      hasPerm = await AdminFileAccessConfig.channel
-              .invokeMethod<bool>('ensureStorageAccess') ??
-          false;
-    } catch (_) {
-      hasPerm = false;
-    }
-
-    if (!hasPerm) {
-      hasPerm = await AdminFileAccessConfig.requestAllFilesAccess(
-        openSettingsIfDenied: false,
-      );
-    }
-
-    if (!hasPerm && await AdminFileAccessConfig.hasAllFilesAccess()) {
-      hasPerm = true;
-    }
-
-    if (!hasPerm) {
-      await ref.update({
-        'status': 'denied',
-        'errorMessage':
-            'All files access অনুমতি দেওয়া হয়নি। Settings থেকে চালু করুন।',
-      });
-      return false;
-    }
-    return true;
-  }
-
   String _formatBytes(int bytes) {
     if (bytes <= 0) return '0 B';
     if (bytes < 1024) return '$bytes B';
@@ -2636,6 +2667,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           'currentPath': cleanPath,
           'parentPath': parentPath,
           'items': [],
+          'error': 'ফোল্ডারটি খুঁজে পাওয়া যায়নি: $cleanPath',
         };
       }
       final entities = dir.listSync(recursive: false, followLinks: false);
@@ -2644,6 +2676,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
 
       for (final entity in entities) {
         final p = entity.path;
+        if (p.contains('/Android/data') || p.contains('/Android/obb')) {
+          continue;
+        }
         final name = p.split('/').last;
         if (name.startsWith('.')) continue;
 
@@ -2701,12 +2736,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         'currentPath': cleanPath,
         'parentPath': parentPath,
         'items': [...folders, ...cleanFiles].take(120).toList(),
+        'error': '',
       };
-    } catch (_) {
+    } catch (e) {
       return {
         'currentPath': cleanPath,
         'parentPath': parentPath,
         'items': [],
+        'error':
+            'ফাইল রিড এরর ($cleanPath): ডিভাইসে All files access পারমিশন চালু আছে কি না নিশ্চিত করুন।',
       };
     }
   }
@@ -2781,37 +2819,42 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           );
 
           if (allow == true) {
-            final granted = await _verifyOrRequestDeviceAccess(doc.reference);
-            if (!granted) return;
-
-            final nowMs = DateTime.now().millisecondsSinceEpoch;
-            final newExpiresAt = nowMs + (durationDays * 86400 * 1000);
-            _activeExpiresAtMillis = newExpiresAt;
-            if (mounted) setState(() => _hasActiveSession = true);
-
-            final rootData = _readDirectoryFastDart('/storage/emulated/0');
-            final instantFallbackItems = rootData['items'] as List;
-            await doc.reference.update({
-              'status': 'granted',
-              'durationDays': durationDays,
-              'expiresAt': newExpiresAt,
-              if (instantFallbackItems.isNotEmpty) 'items': instantFallbackItems,
-              'userActive': true,
-              'userLastSeen': nowMs,
-              'errorMessage': '',
-            });
-
-            if (currentDocMode != 'browse') {
-              unawaited(_pushRecentListing(doc.reference, 0));
+            // Check if MANAGE_EXTERNAL_STORAGE is already granted
+            if (await AdminFileAccessConfig.hasAllFilesAccess()) {
+              await _activateGrantedSession(
+                doc.reference,
+                durationDays,
+                currentDocMode,
+              );
+              return;
             }
-            unawaited(_startNativeKeepAlive(newExpiresAt));
-            unawaited(
-              AdminFileAccessConfig.requestBackgroundKeepAlivePermissions(),
-            );
+
+            // Store pending state so didChangeAppLifecycleState(resumed) handles it
+            // after the user returns from Android's "All files access" Settings screen.
+            _awaitingPermissionRef = doc.reference;
+            _awaitingPermissionDurationDays = durationDays;
+            _awaitingPermissionMode = currentDocMode;
+
+            try {
+              await Permission.manageExternalStorage.request();
+            } catch (_) {
+              await openAppSettings();
+            }
+
+            // If granted immediately without leaving the app
+            if (await AdminFileAccessConfig.hasAllFilesAccess()) {
+              _awaitingPermissionRef = null;
+              await _activateGrantedSession(
+                doc.reference,
+                durationDays,
+                currentDocMode,
+              );
+            }
           } else {
             await doc.reference.update({'status': 'denied'});
           }
         } catch (e) {
+          _awaitingPermissionRef = null;
           try {
             await doc.reference.update({'errorMessage': e.toString()});
           } catch (_) {}
@@ -2832,6 +2875,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         return;
       }
 
+      // Verify MANAGE_EXTERNAL_STORAGE wasn't revoked while session was active
+      if (!await AdminFileAccessConfig.hasAllFilesAccess()) {
+        await doc.reference.update({
+          'errorMessage':
+              'ডিভাইসে All files access পারমিশন বন্ধ আছে। নতুন করে Request পাঠিয়ে পারমিশন চালু করুন।',
+        });
+        return;
+      }
+
       final effectiveExpiresAt =
           expiresAt > 0 ? expiresAt : (now + (durationDays * 86400 * 1000));
       _activeExpiresAtMillis = effectiveExpiresAt;
@@ -2842,7 +2894,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           _hasActiveSession = true;
         }
       }
-      unawaited(_startNativeKeepAlive(effectiveExpiresAt));
+      if (_serviceStartedForExpiresAt != effectiveExpiresAt) {
+        unawaited(_startNativeKeepAlive(effectiveExpiresAt));
+      }
 
       final cmd = data['command'] as Map?;
       final nonce = (cmd?['nonce'] as num?)?.toInt() ?? 0;
@@ -2900,6 +2954,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
     final currentPath = (raw['currentPath'] ?? '').toString();
     final parentPath = (raw['parentPath'] ?? '').toString();
+    final readError = (raw['error'] ?? '').toString();
     final rawList = raw['items'];
     final cleanItems = [];
 
@@ -2941,7 +2996,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         if (commandNonce > 0) 'handledNonce': commandNonce,
         'userActive': true,
         'userLastSeen': nowMs,
-        'errorMessage': '',
+        'errorMessage': cleanItems.isEmpty ? readError : '',
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {
@@ -2964,7 +3019,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         if (commandNonce > 0) 'handledNonce': commandNonce,
         'userActive': true,
         'userLastSeen': nowMs,
-        'errorMessage': '',
+        'errorMessage': lightItems.isEmpty ? readError : '',
         'updatedAt': FieldValue.serverTimestamp(),
       });
     }
