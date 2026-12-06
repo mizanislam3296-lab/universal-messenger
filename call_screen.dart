@@ -11,6 +11,194 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:universal_messenger/screens/settings_screen.dart';
 import 'package:universal_messenger/theme/app_theme.dart';
 
+class InAppCallManager {
+  static final ValueNotifier<bool> hasActiveCall = ValueNotifier<bool>(false);
+  static final ValueNotifier<bool> isMinimized = ValueNotifier<bool>(false);
+  static final ValueNotifier<String> peerName = ValueNotifier<String>('');
+  static final ValueNotifier<String> statusText =
+      ValueNotifier<String>('Ringing...');
+  static final ValueNotifier<bool> isVideo = ValueNotifier<bool>(false);
+
+  static String? activeCallId;
+  static String? activeOtherUserId;
+  static Widget? activeCallWidget;
+
+  static void startCall({
+    required String callId,
+    required String otherUserName,
+    String? otherUserId,
+    required bool isVideoCall,
+    required Widget callWidget,
+  }) {
+    activeCallId = callId;
+    activeOtherUserId = otherUserId;
+    peerName.value = otherUserName;
+    statusText.value = 'Ringing...';
+    isVideo.value = isVideoCall;
+    activeCallWidget = callWidget;
+    isMinimized.value = false;
+    hasActiveCall.value = true;
+  }
+
+  static void updateStatus(String text, {bool? video}) {
+    statusText.value = text;
+    if (video != null) {
+      isVideo.value = video;
+    }
+  }
+
+  static void minimize() {
+    if (hasActiveCall.value) {
+      isMinimized.value = true;
+    }
+  }
+
+  static void expand() {
+    if (hasActiveCall.value) {
+      isMinimized.value = false;
+    }
+  }
+
+  static void endCall([String? callId]) {
+    if (callId != null && activeCallId != null && callId != activeCallId) {
+      return;
+    }
+    hasActiveCall.value = false;
+    isMinimized.value = false;
+    activeCallId = null;
+    activeOtherUserId = null;
+    activeCallWidget = null;
+  }
+}
+
+class InAppCallOverlay extends StatelessWidget {
+  final Widget child;
+  const InAppCallOverlay({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: InAppCallManager.hasActiveCall,
+      builder: (context, active, _) {
+        return ValueListenableBuilder<bool>(
+          valueListenable: InAppCallManager.isMinimized,
+          builder: (context, minimized, __) {
+            final showBanner = active && minimized;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Column(
+                  children: [
+                    if (showBanner)
+                      Material(
+                        color: const Color(0xFF16A34A),
+                        child: InkWell(
+                          onTap: InAppCallManager.expand,
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  Color(0xFF15803D),
+                                  Color(0xFF22C55E),
+                                ],
+                              ),
+                            ),
+                            child: SafeArea(
+                              bottom: false,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    ValueListenableBuilder<bool>(
+                                      valueListenable: InAppCallManager.isVideo,
+                                      builder: (_, video, __) => Icon(
+                                        video
+                                            ? Icons.videocam_rounded
+                                            : Icons.call_rounded,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Text(
+                                      'RETURN TO CALL',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                        letterSpacing: 0.4,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: ValueListenableBuilder<String>(
+                                        valueListenable:
+                                            InAppCallManager.peerName,
+                                        builder: (_, name, __) =>
+                                            ValueListenableBuilder<String>(
+                                          valueListenable:
+                                              InAppCallManager.statusText,
+                                          builder: (_, status, __) => Text(
+                                            '• $name ($status)',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    const Icon(
+                                      Icons.open_in_full_rounded,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: showBanner
+                          ? MediaQuery.removePadding(
+                              context: context,
+                              removeTop: true,
+                              child: child,
+                            )
+                          : child,
+                    ),
+                  ],
+                ),
+                if (active && InAppCallManager.activeCallWidget != null)
+                  Positioned.fill(
+                    child: Offstage(
+                      offstage: minimized,
+                      child: TickerMode(
+                        enabled: true,
+                        child: InAppCallManager.activeCallWidget!,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 class CallCleanupCoordinator {
   static const MethodChannel _nativeChannel =
       MethodChannel('com.universal.messenger/icon');
@@ -62,6 +250,7 @@ class CallCleanupCoordinator {
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.stopNativeCallRingtone();
     NotificationAndPresenceService.clearCallNotifications();
+    InAppCallManager.endCall();
 
     await releaseAllHardwareAndRoom();
 
@@ -557,21 +746,29 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 
     await CallLogHelper.markConnected(widget.callID);
 
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => CallScreen(
-          callID: widget.callID,
-          isVideoCall: widget.isVideoCall,
-          callDocId: widget.callDocId,
-          chatId: widget.chatId.isNotEmpty ? widget.chatId : null,
-          otherUserId: widget.callerId.isNotEmpty ? widget.callerId : null,
-          otherUserName: widget.callerName,
-          otherUserEmail: widget.callerEmail,
-          isCaller: false,
-        ),
+    InAppCallManager.startCall(
+      callId: widget.callID,
+      otherUserName: widget.callerName,
+      otherUserId: widget.callerId.isNotEmpty ? widget.callerId : null,
+      isVideoCall: widget.isVideoCall,
+      callWidget: CallScreen(
+        key: ValueKey('call_${widget.callID}'),
+        callID: widget.callID,
+        isVideoCall: widget.isVideoCall,
+        callDocId: widget.callDocId,
+        chatId: widget.chatId.isNotEmpty ? widget.chatId : null,
+        otherUserId: widget.callerId.isNotEmpty ? widget.callerId : null,
+        otherUserName: widget.callerName,
+        otherUserEmail: widget.callerEmail,
+        isCaller: false,
+        isOverlayHosted: true,
       ),
     );
+
+    if (!mounted) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _declineCall() async {
@@ -939,6 +1136,7 @@ class CallScreen extends StatefulWidget {
   final String? otherUserName;
   final String? otherUserEmail;
   final bool isCaller;
+  final bool isOverlayHosted;
 
   const CallScreen({
     super.key,
@@ -951,6 +1149,7 @@ class CallScreen extends StatefulWidget {
     this.otherUserName,
     this.otherUserEmail,
     this.isCaller = true,
+    this.isOverlayHosted = false,
   });
 
   @override
@@ -978,6 +1177,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _agoraJoined = false;
   bool _hasRemoteVideoTrack = false;
   bool _permissionBlocked = false;
+  bool _transferredToOverlay = false;
 
   StreamSubscription<DocumentSnapshot>? _callDocSub;
   StreamSubscription<DocumentSnapshot>? _sessionDocSub;
@@ -1059,6 +1259,36 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _currentUser = FirebaseAuth.instance.currentUser!;
     _isSpeakerOn = widget.isVideoCall;
     _isCameraOn = widget.isVideoCall;
+
+    if (!widget.isOverlayHosted) {
+      _transferredToOverlay = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        InAppCallManager.startCall(
+          callId: widget.callID,
+          otherUserName: widget.otherUserName ?? 'User',
+          otherUserId: widget.otherUserId,
+          isVideoCall: widget.isVideoCall,
+          callWidget: CallScreen(
+            key: ValueKey('call_${widget.callID}'),
+            callID: widget.callID,
+            isVideoCall: widget.isVideoCall,
+            receiverIdForCleanup: widget.receiverIdForCleanup,
+            callDocId: widget.callDocId,
+            chatId: widget.chatId,
+            otherUserId: widget.otherUserId,
+            otherUserName: widget.otherUserName,
+            otherUserEmail: widget.otherUserEmail,
+            isCaller: widget.isCaller,
+            isOverlayHosted: true,
+          ),
+        );
+        if (mounted && Navigator.of(context).canPop()) {
+          _allowPop = true;
+          Navigator.of(context).pop();
+        }
+      });
+      return;
+    }
 
     if (widget.otherUserId != null && widget.otherUserId!.isNotEmpty) {
       _otherUserStream = FirebaseFirestore.instance
@@ -1329,13 +1559,17 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       'connectedAt': _connectedAt,
     });
     _durationTimer?.cancel();
-    _elapsedSecondsNotifier.value =
+    final initialSecs =
         DateTime.now().difference(_connectedAt!).inSeconds.clamp(0, 86400);
+    _elapsedSecondsNotifier.value = initialSecs;
+    InAppCallManager.updateStatus(CallLogHelper.formatDuration(initialSecs));
+
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || _cleanedUp) return;
       final start = _connectedAt ?? DateTime.now();
-      _elapsedSecondsNotifier.value =
-          DateTime.now().difference(start).inSeconds.clamp(0, 86400);
+      final secs = DateTime.now().difference(start).inSeconds.clamp(0, 86400);
+      _elapsedSecondsNotifier.value = secs;
+      InAppCallManager.updateStatus(CallLogHelper.formatDuration(secs));
     });
     if (notifyUi && mounted) setState(() {});
   }
@@ -1408,6 +1642,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     _durationTimer?.cancel();
     _elapsedSecondsNotifier.dispose();
+    if (_transferredToOverlay) {
+      super.dispose();
+      return;
+    }
     WidgetsBinding.instance.removeObserver(this);
     CallCleanupCoordinator.detachActiveCall(_handleAppKilledDuringCall);
     _callDocSub?.cancel();
@@ -1459,6 +1697,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       _isCameraOn = next;
       if (!next && _showVoiceAvatarOverlay) _areControlsVisible = true;
     });
+    InAppCallManager.isVideo.value =
+        widget.isVideoCall || next || _isRemoteCameraOn;
     if (next) {
       CallCleanupCoordinator.updateActiveCallMeta({'isVideo': true});
     }
@@ -1529,16 +1769,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  Future<void> _enterPipOrMinimize() async {
-    if (_isScreenSharing) {
-      await _moveToBackgroundForScreenShare();
-      return;
-    }
-    try {
-      await _nativeChannel.invokeMethod('enterPipMode');
-    } catch (_) {
-      await _moveToBackgroundForScreenShare();
-    }
+  void _minimizeInApp() {
+    HapticFeedback.selectionClick();
+    InAppCallManager.minimize();
   }
 
   Future<void> _stopScreenSharingImmediately() async {
@@ -1786,8 +2019,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.stopNativeCallRingtone();
     NotificationAndPresenceService.clearCallNotifications();
+    InAppCallManager.endCall(widget.callID);
 
-    if (mounted) {
+    if (mounted && !widget.isOverlayHosted) {
       _allowPop = true;
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
@@ -1811,8 +2045,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.stopNativeCallRingtone();
     NotificationAndPresenceService.clearCallNotifications();
+    InAppCallManager.endCall(widget.callID);
 
-    if (mounted) {
+    if (mounted && !widget.isOverlayHosted) {
       _allowPop = true;
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
@@ -1831,6 +2066,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _ringTimeoutTimer?.cancel();
     NotificationAndPresenceService.isInActiveCall = false;
     NotificationAndPresenceService.clearCallNotifications();
+    InAppCallManager.endCall(widget.callID);
     _setNativeCallState(false);
     _stopNativeRingtone();
 
@@ -2074,7 +2310,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                       : BorderSide(color: palette.cardBorder, width: 1.0),
                 ),
                 child: InkWell(
-                  onTap: _enterPipOrMinimize,
+                  onTap: _minimizeInApp,
                   customBorder: const CircleBorder(),
                   child: SizedBox(
                     width: 44,
@@ -2389,7 +2625,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          _enterPipOrMinimize();
+          _minimizeInApp();
         }
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
