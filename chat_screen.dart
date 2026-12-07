@@ -398,7 +398,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static const String _cloudName = 'tcdkckrl';
   static const String _uploadPreset = 'ml_default';
   static const int _pageSize = 40;
@@ -476,9 +476,30 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Map<String, dynamic>? _replyingTo;
 
+  SystemUiOverlayStyle _chatOverlayStyle(bool isDark) {
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+  }
+
+  void _applyChatSystemUi() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!mounted) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    SystemChrome.setSystemUIOverlayStyle(_chatOverlayStyle(isDark));
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
     final imageCache = PaintingBinding.instance.imageCache;
     if (imageCache.maximumSize > 80) {
       imageCache.maximumSize = 80;
@@ -511,6 +532,17 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollController.addListener(_onScroll);
     _markAsRead();
     ScheduledMessageService.checkAndSendDueMessages();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _applyChatSystemUi();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _applyChatSystemUi();
+    }
   }
 
   Stream<QuerySnapshot> _buildMessagesStream() {
@@ -542,6 +574,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (NotificationAndPresenceService.activeChatId == _chatId) {
       NotificationAndPresenceService.activeChatId = null;
     }
@@ -589,14 +622,25 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: [
                   Icon(Icons.palette_rounded, color: theme.accentOnSurface),
                   const SizedBox(width: 8),
-                  Text(
-                    'চ্যাট থিম নির্বাচন করুন',
-                    style: TextStyle(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.bold,
-                      color: palette.primaryText,
+                  Expanded(
+                    child: Text(
+                      'চ্যাট থিম নির্বাচন করুন',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.bold,
+                        color: palette.primaryText,
+                      ),
                     ),
                   ),
+                  if (AppSettingsController.chatThemeImage.value != null)
+                    TextButton.icon(
+                      onPressed: () {
+                        AppSettingsController.chatThemeImage.value = null;
+                        Navigator.pop(ctx);
+                      },
+                      icon: const Icon(Icons.hide_image_outlined, size: 17),
+                      label: const Text('ছবি সরান'),
+                    ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -1098,22 +1142,34 @@ class _ChatScreenState extends State<ChatScreen> {
                       runSpacing: 8,
                       children: [
                         ActionChip(
-                          avatar: const Icon(Icons.timer_outlined, size: 16),
-                          label: const Text('৫ মিনিট পর'),
+                          backgroundColor: palette.inputBackground,
+                          side: BorderSide(color: palette.cardBorder),
+                          avatar: Icon(Icons.timer_outlined,
+                              size: 16, color: palette.primaryText),
+                          label: Text('৫ মিনিট পর',
+                              style: TextStyle(color: palette.primaryText)),
                           onPressed: () => setSheetState(() =>
                               selectedDateTime =
                                   DateTime.now().add(const Duration(minutes: 5))),
                         ),
                         ActionChip(
-                          avatar: const Icon(Icons.timer_outlined, size: 16),
-                          label: const Text('১৫ মিনিট পর'),
+                          backgroundColor: palette.inputBackground,
+                          side: BorderSide(color: palette.cardBorder),
+                          avatar: Icon(Icons.timer_outlined,
+                              size: 16, color: palette.primaryText),
+                          label: Text('১৫ মিনিট পর',
+                              style: TextStyle(color: palette.primaryText)),
                           onPressed: () => setSheetState(() =>
                               selectedDateTime = DateTime.now()
                                   .add(const Duration(minutes: 15))),
                         ),
                         ActionChip(
-                          avatar: const Icon(Icons.timer_outlined, size: 16),
-                          label: const Text('১ ঘণ্টা পর'),
+                          backgroundColor: palette.inputBackground,
+                          side: BorderSide(color: palette.cardBorder),
+                          avatar: Icon(Icons.timer_outlined,
+                              size: 16, color: palette.primaryText),
+                          label: Text('১ ঘণ্টা পর',
+                              style: TextStyle(color: palette.primaryText)),
                           onPressed: () => setSheetState(() =>
                               selectedDateTime =
                                   DateTime.now().add(const Duration(hours: 1))),
@@ -1156,6 +1212,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: palette.primaryText,
+                              side: BorderSide(color: palette.cardBorder),
+                            ),
                             onPressed: () => Navigator.pop(ctx),
                             child: const Text('বাতিল'),
                           ),
@@ -1943,13 +2003,13 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _openInAppMediaViewer({
+  Future<void> _openInAppMediaViewer({
     required String url,
     required String fileName,
     required bool isVideo,
     required Color accentColor,
-  }) {
-    Navigator.push(
+  }) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => _InAppMediaViewerScreen(
@@ -1961,6 +2021,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+    _applyChatSystemUi();
   }
 
   void _showEditMessageDialog(
@@ -2440,12 +2501,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 chatImagePath != null && File(chatImagePath).existsSync();
 
             return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle.light,
+              value: _chatOverlayStyle(isDark),
               child: Scaffold(
                 backgroundColor: theme.bgTop,
                 appBar: AppBar(
                   backgroundColor: theme.barStartColor,
                   foregroundColor: Colors.white,
+                  systemOverlayStyle: _chatOverlayStyle(isDark),
                   elevation: 0,
                   titleSpacing: 0,
                   flexibleSpace: Container(
@@ -2537,8 +2599,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   decoration: hasChatBgImage
                       ? BoxDecoration(
                           image: DecorationImage(
-                              image: FileImage(File(chatImagePath)),
-                              fit: BoxFit.cover))
+                            image: FileImage(File(chatImagePath)),
+                            fit: BoxFit.cover,
+                            colorFilter: ColorFilter.mode(
+                              Colors.black.withOpacity(isDark ? 0.35 : 0.12),
+                              BlendMode.darken,
+                            ),
+                          ),
+                        )
                       : BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
@@ -2914,7 +2982,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                                             color:
                                                                 metaTextColor)),
                                                     if (isMe && !isCallMsg) ...[
-                                                      const SizedBox(width: 5),
+                                                      const SizedBox(width: 4),
+                                                      Icon(
+                                                        isSeen
+                                                            ? Icons
+                                                                .done_all_rounded
+                                                            : Icons
+                                                                .check_rounded,
+                                                        size: 13,
+                                                        color: isSeen
+                                                            ? theme
+                                                                .accentOnSurface
+                                                            : metaTextColor,
+                                                      ),
+                                                      const SizedBox(width: 2),
                                                       Text(
                                                         isSeen
                                                             ? 'Seen'
@@ -3030,125 +3111,133 @@ class _ChatScreenState extends State<ChatScreen> {
                           );
                         },
                       ),
-                      SafeArea(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: theme.inputBarBg,
-                            border: Border(
-                              top: BorderSide(
-                                color: theme.inputBorderColor,
-                                width: 1.0,
-                              ),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: theme.inputBarBg,
+                          border: Border(
+                            top: BorderSide(
+                              color: theme.inputBorderColor,
+                              width: 1.0,
                             ),
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_replyingTo != null)
-                                Container(
-                                  margin: const EdgeInsets.only(
-                                      bottom: 6, left: 4, right: 4),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: palette.inputBackground,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border(
-                                        left: BorderSide(
-                                            color: theme.accentOnSurface,
-                                            width: 4)),
+                        ),
+                        child: SafeArea(
+                          top: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 6),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_replyingTo != null)
+                                  Container(
+                                    margin: const EdgeInsets.only(
+                                        bottom: 6, left: 4, right: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: palette.inputBackground,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border(
+                                          left: BorderSide(
+                                              color: theme.accentOnSurface,
+                                              width: 4)),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                  'Replying to ${_replyingTo!['senderName']}',
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: theme
+                                                          .accentOnSurface)),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                  _normalizeSpaces(
+                                                      (_replyingTo!['text'] ??
+                                                              '')
+                                                          .toString()),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: GoogleFonts
+                                                      .notoSansBengali(
+                                                          fontSize: 13,
+                                                          color: palette
+                                                              .secondaryText)),
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          icon:
+                                              const Icon(Icons.close, size: 18),
+                                          color: palette.secondaryText,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(),
+                                          onPressed: () => setState(
+                                              () => _replyingTo = null),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                                'Replying to ${_replyingTo!['senderName']}',
-                                                style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.bold,
-                                                    color:
-                                                        theme.accentOnSurface)),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                                _normalizeSpaces(
-                                                    (_replyingTo!['text'] ?? '')
-                                                        .toString()),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style:
-                                                    GoogleFonts.notoSansBengali(
-                                                        fontSize: 13,
-                                                        color: palette
-                                                            .secondaryText)),
-                                          ],
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    IconButton(
+                                        icon: Icon(Icons.attach_file,
+                                            color: theme.accentOnSurface),
+                                        onPressed: _isUploading
+                                            ? null
+                                            : _pickAndSendFile),
+                                    Expanded(
+                                      child: _NativeAndroidChatInput(
+                                        key:
+                                            const ValueKey('native_chat_input'),
+                                        controller: _nativeInputController,
+                                        palette: palette,
+                                        borderColor: theme.inputBorderColor,
+                                        onChanged: _onTextChanged,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    GestureDetector(
+                                      onLongPress: () =>
+                                          _openScheduleMessageSheet(
+                                              theme.accentColor, palette),
+                                      child: Container(
+                                        width: 46,
+                                        height: 46,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [
+                                              theme.barEndColor,
+                                              theme.barStartColor,
+                                            ],
+                                          ),
+                                        ),
+                                        child: IconButton(
+                                          icon: const Icon(Icons.send,
+                                              color: Colors.white, size: 20),
+                                          tooltip:
+                                              'পাঠাতে ট্যাপ করুন, শিডিউল করতে হোল্ড করুন',
+                                          onPressed: _sendMessage,
                                         ),
                                       ),
-                                      IconButton(
-                                        icon: const Icon(Icons.close, size: 18),
-                                        color: palette.secondaryText,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        onPressed: () =>
-                                            setState(() => _replyingTo = null),
-                                      ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  IconButton(
-                                      icon: Icon(Icons.attach_file,
-                                          color: theme.accentOnSurface),
-                                      onPressed: _isUploading
-                                          ? null
-                                          : _pickAndSendFile),
-                                  Expanded(
-                                    child: _NativeAndroidChatInput(
-                                      key: const ValueKey('native_chat_input'),
-                                      controller: _nativeInputController,
-                                      palette: palette,
-                                      borderColor: theme.inputBorderColor,
-                                      onChanged: _onTextChanged,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  GestureDetector(
-                                    onLongPress: () =>
-                                        _openScheduleMessageSheet(
-                                            theme.accentColor, palette),
-                                    child: Container(
-                                      width: 46,
-                                      height: 46,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            theme.barEndColor,
-                                            theme.barStartColor,
-                                          ],
-                                        ),
-                                      ),
-                                      child: IconButton(
-                                        icon: const Icon(Icons.send,
-                                            color: Colors.white, size: 20),
-                                        tooltip:
-                                            'পাঠাতে ট্যাপ করুন, শিডিউল করতে হোল্ড করুন',
-                                        onPressed: _sendMessage,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -3310,84 +3399,94 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
     final vc = _videoController;
     final isPlaying = vc?.value.isPlaying == true;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black87,
-        foregroundColor: Colors.white,
-        title: Text(
-          widget.isVideo ? 'ভিডিও' : widget.fileName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 15),
-        ),
-        actions: [
-          if (_isDownloading)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Text(
-                  _downloadProgress > 0
-                      ? '${(_downloadProgress * 100).toStringAsFixed(0)}%'
-                      : '...',
-                  style: const TextStyle(
-                      color: Colors.lightGreenAccent,
-                      fontWeight: FontWeight.bold),
-                ),
-              ),
-            )
-          else
-            IconButton(
-              icon: const Icon(Icons.download_rounded),
-              tooltip: 'গ্যালারিতে সেভ করুন',
-              onPressed: _downloadToGallery,
-            ),
-        ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.light,
       ),
-      body: Column(
-        children: [
-          if (_isDownloading)
-            LinearProgressIndicator(
-              value: _downloadProgress > 0 ? _downloadProgress : null,
-              color: widget.accentColor,
-              minHeight: 3,
-            ),
-          Expanded(
-            child: Center(
-              child: widget.isVideo
-                  ? _buildVideoBody(vc, isPlaying)
-                  : InteractiveViewer(
-                      minScale: 0.8,
-                      maxScale: 4.0,
-                      child: Image.network(
-                        widget.url,
-                        fit: BoxFit.contain,
-                        loadingBuilder: (context, child, loadingProgress) {
-                          if (loadingProgress == null) return child;
-                          final expected = loadingProgress.expectedTotalBytes;
-                          final val = expected != null && expected > 0
-                              ? loadingProgress.cumulativeBytesLoaded / expected
-                              : null;
-                          return CircularProgressIndicator(
-                            value: val,
-                            color: widget.accentColor,
-                          );
-                        },
-                        errorBuilder: (_, __, ___) => const Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.broken_image,
-                                color: Colors.white54, size: 54),
-                            SizedBox(height: 8),
-                            Text('ছবিটি লোড করা যায়নি',
-                                style: TextStyle(color: Colors.white70)),
-                          ],
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black87,
+          foregroundColor: Colors.white,
+          title: Text(
+            widget.isVideo ? 'ভিডিও' : widget.fileName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15),
+          ),
+          actions: [
+            if (_isDownloading)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Text(
+                    _downloadProgress > 0
+                        ? '${(_downloadProgress * 100).toStringAsFixed(0)}%'
+                        : '...',
+                    style: const TextStyle(
+                        color: Colors.lightGreenAccent,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ),
+              )
+            else
+              IconButton(
+                icon: const Icon(Icons.download_rounded),
+                tooltip: 'গ্যালারিতে সেভ করুন',
+                onPressed: _downloadToGallery,
+              ),
+          ],
+        ),
+        body: Column(
+          children: [
+            if (_isDownloading)
+              LinearProgressIndicator(
+                value: _downloadProgress > 0 ? _downloadProgress : null,
+                color: widget.accentColor,
+                minHeight: 3,
+              ),
+            Expanded(
+              child: Center(
+                child: widget.isVideo
+                    ? _buildVideoBody(vc, isPlaying)
+                    : InteractiveViewer(
+                        minScale: 0.8,
+                        maxScale: 4.0,
+                        child: Image.network(
+                          widget.url,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            final expected = loadingProgress.expectedTotalBytes;
+                            final val = expected != null && expected > 0
+                                ? loadingProgress.cumulativeBytesLoaded /
+                                    expected
+                                : null;
+                            return CircularProgressIndicator(
+                              value: val,
+                              color: widget.accentColor,
+                            );
+                          },
+                          errorBuilder: (_, __, ___) => const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.broken_image,
+                                  color: Colors.white54, size: 54),
+                              SizedBox(height: 8),
+                              Text('ছবিটি লোড করা যায়নি',
+                                  style: TextStyle(color: Colors.white70)),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
