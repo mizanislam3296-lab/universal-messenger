@@ -49,6 +49,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _bootHomeServices();
   }
 
+  void _applyEdgeToEdgeOverlay() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!mounted) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    SystemChrome.setSystemUIOverlayStyle(AppTheme.overlayStyle(isDark));
+  }
+
   Future<void> _bootHomeServices() async {
     await NotificationAndPresenceService.primeNotificationLaunchData();
 
@@ -62,6 +69,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     await AppSettingsController.load();
+    _applyEdgeToEdgeOverlay();
+
     if (AppSettingsController.notificationsEnabled.value) {
       NotificationAndPresenceService.requestBatteryUnrestricted();
     }
@@ -73,6 +82,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     _consumePendingCallIfAny();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _applyEdgeToEdgeOverlay();
       _consumePendingCallIfAny();
     });
   }
@@ -98,6 +108,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _applyEdgeToEdgeOverlay();
       NotificationAndPresenceService.setAppForeground(true);
       NotificationAndPresenceService.start();
       _checkActiveRingingCallOnResume();
@@ -640,6 +651,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             SafeArea(
+              top: true,
+              bottom: false,
               child: Column(
                 children: [
                   Padding(
@@ -701,14 +714,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             borderRadius: BorderRadius.circular(14),
                             side: BorderSide(color: cardBorder, width: 1),
                           ),
-                          onSelected: (value) {
+                          onSelected: (value) async {
                             if (value == 'settings') {
-                              Navigator.push(
+                              await Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (_) => const SettingsScreen(),
                                 ),
                               );
+                              _applyEdgeToEdgeOverlay();
                             }
                           },
                           itemBuilder: (_) => [
@@ -900,7 +914,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         }
 
                         return ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(14, 2, 14, 96),
+                          padding: EdgeInsets.fromLTRB(
+                            14,
+                            2,
+                            14,
+                            96 + MediaQuery.paddingOf(context).bottom,
+                          ),
                           itemCount: filteredChats.length,
                           itemBuilder: (context, index) {
                             final data = filteredChats[index].data()
@@ -975,8 +994,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 color: Colors.transparent,
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(40),
-                                  onTap: () {
-                                    Navigator.push(
+                                  onTap: () async {
+                                    await Navigator.push(
                                       context,
                                       MaterialPageRoute(
                                         builder: (_) => ChatScreen(
@@ -986,6 +1005,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                         ),
                                       ),
                                     );
+                                    _applyEdgeToEdgeOverlay();
                                   },
                                   child: Padding(
                                     padding:
@@ -1232,11 +1252,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             color: Colors.transparent,
             child: InkWell(
               customBorder: const CircleBorder(),
-              onTap: () {
-                Navigator.push(
+              onTap: () async {
+                await Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const SearchUsersScreen()),
                 );
+                _applyEdgeToEdgeOverlay();
               },
               child: const Icon(
                 Icons.chat_rounded,
