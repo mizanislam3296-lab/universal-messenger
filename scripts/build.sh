@@ -103,6 +103,114 @@ fi
 echo "==> Step 5: Patching plugins and configuring native Android files..."
 python3 scripts/configure_android.py
 
+echo "==> Step 5.5: Applying APK Size Optimization (Native Compression + R8 Shrink + ProGuard)..."
+cat > android/app/proguard-rules.pro <<'EOF'
+-keep class io.flutter.app.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keep class io.flutter.util.** { *; }
+-keep class io.flutter.view.** { *; }
+-keep class io.flutter.** { *; }
+-keep class io.flutter.plugins.** { *; }
+-dontwarn io.flutter.embedding.**
+
+-keep class com.universal.** { *; }
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class org.webrtc.** { *; }
+-keep class im.zego.** { *; }
+-keep class io.agora.** { *; }
+
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
+-dontwarn org.webrtc.**
+-dontwarn im.zego.**
+-dontwarn io.agora.**
+-dontwarn com.google.**
+-dontwarn javax.naming.**
+-dontwarn java.lang.invoke.**
+EOF
+
+python3 - <<'PY'
+import pathlib, re
+
+def insert_into_block(text: str, header_pat: str, snippet: str) -> str:
+    m = re.search(header_pat, text)
+    if not m:
+        return text
+    open_idx = text.find('{', m.end() - 1)
+    if open_idx == -1:
+        return text
+    depth = 0
+    for i in range(open_idx, len(text)):
+        if text[i] == '{':
+            depth += 1
+        elif text[i] == '}':
+            depth -= 1
+            if depth == 0:
+                return text[:i] + snippet + '\n' + text[i:]
+    return text
+
+kts_path = pathlib.Path('android/app/build.gradle.kts')
+groovy_path = pathlib.Path('android/app/build.gradle')
+
+if kts_path.exists():
+    txt = kts_path.read_text(encoding='utf-8')
+    if 'resourceConfigurations' not in txt:
+        txt = insert_into_block(
+            txt,
+            r'\bdefaultConfig\s*\{',
+            '        resourceConfigurations += listOf("en", "bn")',
+        )
+    if 'isMinifyEnabled' not in txt:
+        txt = insert_into_block(
+            txt,
+            r'(?:\brelease|getByName\(\s*["\']release["\']\s*\))\s*\{',
+            '            isMinifyEnabled = true\n'
+            '            isShrinkResources = true\n'
+            '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+        )
+    if 'useLegacyPackaging' not in txt:
+        txt = insert_into_block(
+            txt,
+            r'\bandroid\s*\{',
+            '    packaging {\n'
+            '        jniLibs {\n'
+            '            useLegacyPackaging = true\n'
+            '        }\n'
+            '    }',
+        )
+    kts_path.write_text(txt, encoding='utf-8')
+    print("Optimized android/app/build.gradle.kts")
+
+elif groovy_path.exists():
+    txt = groovy_path.read_text(encoding='utf-8')
+    if 'resConfigs' not in txt:
+        txt = insert_into_block(
+            txt,
+            r'\bdefaultConfig\s*\{',
+            '        resConfigs "en", "bn"',
+        )
+    if 'minifyEnabled' not in txt:
+        txt = insert_into_block(
+            txt,
+            r'\brelease\s*\{',
+            '            minifyEnabled true\n'
+            '            shrinkResources true\n'
+            '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
+        )
+    if 'useLegacyPackaging' not in txt:
+        txt = insert_into_block(
+            txt,
+            r'\bandroid\s*\{',
+            '    packagingOptions {\n'
+            '        jniLibs {\n'
+            '            useLegacyPackaging = true\n'
+            '        }\n'
+            '    }',
+        )
+    groovy_path.write_text(txt, encoding='utf-8')
+    print("Optimized android/app/build.gradle")
+PY
+
 echo "==> Step 6: Encoding FCM_SERVICE_ACCOUNT..."
 if [[ -n "${FCM_SERVICE_ACCOUNT:-}" ]]; then
   FCM_B64="$(printf '%s' "$FCM_SERVICE_ACCOUNT" | base64 -w 0)"
@@ -120,8 +228,11 @@ else
   BUILD_NUMBER="1"
 fi
 
-echo "==> Step 7: Building verified arm64-v8a release APK (v${BUILD_NAME}+${BUILD_NUMBER})..."
-flutter build apk --release --split-per-abi \
+echo "==> Step 7: Building optimized arm64-v8a release APK (v${BUILD_NAME}+${BUILD_NUMBER})..."
+flutter build apk --release \
+  --split-per-abi \
+  --obfuscate \
+  --split-debug-info=build/app/outputs/symbols \
   --build-name="${BUILD_NAME}" \
   --build-number="${BUILD_NUMBER}" \
   --dart-define="FCM_SA_B64=${FCM_B64}"
@@ -147,4 +258,14 @@ else
 fi
 
 ls -lh "$DST_APK"
+
+echo "==> Top 15 largest files inside Universal-Messenger.apk:"
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("build/app/outputs/flutter-apk/Universal-Messenger.apk") as z:
+    items = sorted(z.infolist(), key=lambda x: x.compress_size, reverse=True)[:15]
+    for info in items:
+        print(f"{info.compress_size / (1024*1024):6.2f} MB (raw {info.file_size / (1024*1024):6.2f} MB)  {info.filename}")
+PY
+
 echo "==> Build complete: $DST_APK (v${BUILD_NAME}+${BUILD_NUMBER})"
