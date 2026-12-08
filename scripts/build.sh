@@ -103,7 +103,7 @@ fi
 echo "==> Step 5: Patching plugins and configuring native Android files..."
 python3 scripts/configure_android.py
 
-echo "==> Step 5.5: Applying APK Size Optimization (Native Compression + R8 Shrink + ProGuard)..."
+echo "==> Step 5.5: Stripping unused Agora AI/Beauty .so extensions & optimizing APK size..."
 cat > android/app/proguard-rules.pro <<'EOF'
 -keep class io.flutter.app.** { *; }
 -keep class io.flutter.plugin.** { *; }
@@ -116,13 +116,9 @@ cat > android/app/proguard-rules.pro <<'EOF'
 -keep class com.universal.** { *; }
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.gms.** { *; }
--keep class org.webrtc.** { *; }
--keep class im.zego.** { *; }
 -keep class io.agora.** { *; }
 
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
--dontwarn org.webrtc.**
--dontwarn im.zego.**
 -dontwarn io.agora.**
 -dontwarn com.google.**
 -dontwarn javax.naming.**
@@ -149,11 +145,36 @@ def insert_into_block(text: str, header_pat: str, snippet: str) -> str:
                 return text[:i] + snippet + '\n' + text[i:]
     return text
 
+unused_agora_so = [
+    "**/libagora_ai_echo_cancellation_extension.so",
+    "**/libagora_ai_echo_cancellation_ll_extension.so",
+    "**/libagora_ai_noise_suppression_extension.so",
+    "**/libagora_ai_noise_suppression_ll_extension.so",
+    "**/libagora_audio_beauty_extension.so",
+    "**/libagora_clear_vision_extension.so",
+    "**/libagora_content_inspect_extension.so",
+    "**/libagora_face_capture_extension.so",
+    "**/libagora_face_detection_extension.so",
+    "**/libagora_lip_sync_extension.so",
+    "**/libagora_segmentation_extension.so",
+    "**/libagora_spatial_audio_extension.so",
+    "**/libagora_super_resolution_extension.so",
+    "**/libagora_video_av1_decoder_extension.so",
+    "**/libagora_video_av1_encoder_extension.so",
+    "**/libagora_video_decoder_common_extension.so",
+    "**/libagora_video_encoder_common_extension.so",
+    "**/libagora_video_process_extension.so",
+    "**/libagora_video_quality_analyzer_extension.so",
+]
+
 kts_path = pathlib.Path('android/app/build.gradle.kts')
 groovy_path = pathlib.Path('android/app/build.gradle')
 
 if kts_path.exists():
     txt = kts_path.read_text(encoding='utf-8')
+    txt = re.sub(r'\bisMinifyEnabled\s*=\s*false\b', 'isMinifyEnabled = true', txt)
+    txt = re.sub(r'\bisShrinkResources\s*=\s*false\b', 'isShrinkResources = true', txt)
+
     if 'resourceConfigurations' not in txt:
         txt = insert_into_block(
             txt,
@@ -168,21 +189,27 @@ if kts_path.exists():
             '            isShrinkResources = true\n'
             '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
         )
-    if 'useLegacyPackaging' not in txt:
-        txt = insert_into_block(
-            txt,
-            r'\bandroid\s*\{',
-            '    packaging {\n'
-            '        jniLibs {\n'
-            '            useLegacyPackaging = true\n'
-            '        }\n'
-            '    }',
-        )
+    excludes_str = ",\n                ".join(f'"{x}"' for x in unused_agora_so)
+    txt = insert_into_block(
+        txt,
+        r'\bandroid\s*\{',
+        '    packaging {\n'
+        '        jniLibs {\n'
+        '            useLegacyPackaging = true\n'
+        '            excludes += listOf(\n'
+        f'                {excludes_str}\n'
+        '            )\n'
+        '        }\n'
+        '    }',
+    )
     kts_path.write_text(txt, encoding='utf-8')
     print("Optimized android/app/build.gradle.kts")
 
 elif groovy_path.exists():
     txt = groovy_path.read_text(encoding='utf-8')
+    txt = re.sub(r'\bminifyEnabled\s+false\b', 'minifyEnabled true', txt)
+    txt = re.sub(r'\bshrinkResources\s+false\b', 'shrinkResources true', txt)
+
     if 'resConfigs' not in txt:
         txt = insert_into_block(
             txt,
@@ -197,16 +224,19 @@ elif groovy_path.exists():
             '            shrinkResources true\n'
             '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
         )
-    if 'useLegacyPackaging' not in txt:
-        txt = insert_into_block(
-            txt,
-            r'\bandroid\s*\{',
-            '    packagingOptions {\n'
-            '        jniLibs {\n'
-            '            useLegacyPackaging = true\n'
-            '        }\n'
-            '    }',
-        )
+    excludes_str = ",\n                ".join(f'"{x}"' for x in unused_agora_so)
+    txt = insert_into_block(
+        txt,
+        r'\bandroid\s*\{',
+        '    packagingOptions {\n'
+        '        jniLibs {\n'
+        '            useLegacyPackaging = true\n'
+        '            excludes += [\n'
+        f'                {excludes_str}\n'
+        '            ]\n'
+        '        }\n'
+        '    }',
+    )
     groovy_path.write_text(txt, encoding='utf-8')
     print("Optimized android/app/build.gradle")
 PY
