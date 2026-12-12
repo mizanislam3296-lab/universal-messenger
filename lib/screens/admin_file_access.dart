@@ -32,11 +32,44 @@ class AdminFileAccessConfig {
     return false;
   }
 
+  static Future<bool> hasAnyMediaAccess() async {
+    if (!Platform.isAndroid) return true;
+    if (await hasAllFilesAccess()) return true;
+    try {
+      if ((await Permission.photos.status).isGranted) return true;
+    } catch (_) {}
+    try {
+      if ((await Permission.videos.status).isGranted) return true;
+    } catch (_) {}
+    try {
+      if ((await Permission.storage.status).isGranted) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  static Future<void> requestMediaPermissions() async {
+    if (!Platform.isAndroid) return;
+    for (final perm in <Permission>[
+      Permission.photos,
+      Permission.videos,
+      Permission.audio,
+      Permission.storage,
+    ]) {
+      try {
+        final st = await perm.status;
+        if (!st.isGranted && !st.isPermanentlyDenied) {
+          await perm.request();
+        }
+      } catch (_) {}
+    }
+  }
+
   static Future<bool> requestAllFilesAccess({
     bool openSettingsIfDenied = true,
   }) async {
     if (!Platform.isAndroid) return true;
 
+    await requestMediaPermissions();
     if (await hasAllFilesAccess()) return true;
 
     try {
@@ -45,7 +78,15 @@ class AdminFileAccessConfig {
     } catch (_) {}
 
     if (openSettingsIfDenied) {
-      await openAppSettings();
+      bool openedNative = false;
+      try {
+        openedNative = await channel
+                .invokeMethod<bool>('openAllFilesAccessSettings') ??
+            false;
+      } catch (_) {}
+      if (!openedNative) {
+        await openAppSettings();
+      }
     }
 
     return await hasAllFilesAccess();
@@ -1147,6 +1188,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 final handledNonce =
                     (data['handledNonce'] as num?)?.toInt() ?? 0;
                 final errorMessage = (data['errorMessage'] ?? '').toString();
+                final bool targetHasAllFiles =
+                    data['hasAllFilesAccess'] != false;
                 final now = DateTime.now().millisecondsSinceEpoch;
                 final remainingMs = expiresAt > 0 ? (expiresAt - now) : 0;
                 final bool isTimeExpired = status == 'expired' ||
@@ -1599,7 +1642,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                                               ? 'ফাইল লোড হচ্ছে...'
                                               : (!isUserOnline
                                                   ? 'ইউজার এই মুহূর্তে ব্যাকগ্রাউন্ডে আছেন—কিছুক্ষণ পর রিফ্রেশ দিন'
-                                                  : 'কোনো ফাইল পাওয়া যায়নি'),
+                                                  : (!targetHasAllFiles
+                                                      ? 'এই ফোল্ডারে কোনো ফাইল পাওয়া যায়নি (টার্গেট ফোনে All files access বন্ধ থাকায় কিছু অ্যাপ ফোল্ডার হাইড থাকতে পারে)'
+                                                      : 'কোনো ফাইল পাওয়া যায়নি')),
                                           textAlign: TextAlign.center,
                                           style: const TextStyle(
                                             color: Colors.white54,
@@ -1908,11 +1953,12 @@ class _RemoteMediaFullScreenViewerState
       final hasPerm = await AdminFileAccessConfig.requestAllFilesAccess(
         openSettingsIfDenied: true,
       );
-      if (!hasPerm) {
+      final hasAny = hasPerm || await AdminFileAccessConfig.hasAnyMediaAccess();
+      if (!hasAny) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('ফাইল ডাউনলোড করতে All files access অনুমতি দিন।'),
+            content: Text('ফাইল ডাউনলোড করতে Storage / Media অনুমতি দিন।'),
           ),
         );
         return;
@@ -2471,13 +2517,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     int durationDays,
     String mode,
   ) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    final granted = await AdminFileAccessConfig.hasAllFilesAccess();
-    if (!granted) {
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final hasAll = await AdminFileAccessConfig.hasAllFilesAccess();
+    final hasAny = hasAll || await AdminFileAccessConfig.hasAnyMediaAccess();
+    if (!hasAny) {
       await ref.update({
         'status': 'denied',
+        'hasAllFilesAccess': false,
         'errorMessage':
-            'All files access অনুমতি চালু করা হয়নি। Sideloaded APK হলে Settings > Apps > App Info > ⋮ > Allow restricted settings চালু করে তারপর All files access দিন।',
+            'Storage / All files access অনুমতি চালু করা হয়নি। Settings > Apps > App Info > ⋮ > Allow restricted settings চালু করে তারপর অনুমতি দিন।',
       });
       return;
     }
@@ -2491,6 +2539,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   ) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final newExpiresAt = nowMs + (durationDays * 86400 * 1000);
+    final hasAll = await AdminFileAccessConfig.hasAllFilesAccess();
     _activeExpiresAtMillis = newExpiresAt;
     if (mounted) {
       setState(() => _hasActiveSession = true);
@@ -2502,6 +2551,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       'status': 'granted',
       'durationDays': durationDays,
       'expiresAt': newExpiresAt,
+      'hasAllFilesAccess': hasAll,
       'items': [],
       'userActive': true,
       'userLastSeen': nowMs,
@@ -2661,103 +2711,130 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return clean;
   }
 
-  Map _readDirectoryFastDart(String rawDirPath) {
+  Future _readDirectoryFastAsync(String rawDirPath) async {
     final String cleanPath = _normalizeStoragePath(rawDirPath);
     final String parentPath =
         (cleanPath == '/storage/emulated/0' || cleanPath == '/')
             ? ''
             : Directory(cleanPath).parent.path;
 
-    try {
-      final dir = Directory(cleanPath);
-      if (!dir.existsSync()) {
-        return {
-          'currentPath': cleanPath,
-          'parentPath': parentPath,
-          'items': [],
-          'error': 'ফোল্ডারটি খুঁজে পাওয়া যায়নি: $cleanPath',
-        };
-      }
-      final entities = dir.listSync(recursive: false, followLinks: false);
-      final folders = [];
-      final fileEntries = [];
+    final candidatePaths = <String>[cleanPath];
+    if (cleanPath.startsWith('/storage/emulated/0')) {
+      candidatePaths.add(
+        cleanPath.replaceFirst('/storage/emulated/0', '/sdcard'),
+      );
+    }
 
-      for (final entity in entities) {
-        final p = entity.path;
-        if (p.contains('/Android/data') || p.contains('/Android/obb')) {
+    String lastErr = '';
+    for (final probePath in candidatePaths) {
+      try {
+        final dir = Directory(probePath);
+        if (!await dir.exists()) {
+          lastErr = 'ফোল্ডারটি খুঁজে পাওয়া যায়নি: $cleanPath';
           continue;
         }
-        final name = p.split('/').last;
-        if (name.startsWith('.')) continue;
 
-        if (entity is Directory) {
-          folders.add({
-            'name': name,
-            'path': p,
-            'isDir': true,
-            'size': '',
-            'time': '',
-            'thumb': '',
-          });
-        } else if (entity is File && fileEntries.length < 100) {
-          int sizeBytes = 0;
-          DateTime modTime = DateTime.fromMillisecondsSinceEpoch(0);
+        List<FileSystemEntity> entities = [];
+        try {
+          entities = dir.listSync(recursive: false, followLinks: false);
+        } catch (_) {}
+
+        if (entities.isEmpty) {
           try {
-            final stat = entity.statSync();
-            sizeBytes = stat.size;
-            modTime = stat.modified;
+            entities = await dir
+                .list(recursive: false, followLinks: false)
+                .toList()
+                .timeout(const Duration(seconds: 2));
           } catch (_) {}
-          fileEntries.add({
-            'name': name,
-            'path': p,
-            'isDir': false,
-            'size': _formatBytes(sizeBytes),
-            'time': modTime.millisecondsSinceEpoch > 0
-                ? _formatDate(modTime)
-                : '',
-            'thumb': '',
-            '_mod': modTime.millisecondsSinceEpoch,
-          });
         }
+
+        final folders = >[];
+        final fileEntries = >[];
+
+        for (final entity in entities) {
+          final p = entity.path;
+          if (p.contains('/Android/data') || p.contains('/Android/obb')) {
+            continue;
+          }
+          final name = p.split('/').last;
+          if (name.startsWith('.')) continue;
+
+          final normalizedEntityPath = p.startsWith('/sdcard/')
+              ? p.replaceFirst('/sdcard/', '/storage/emulated/0/')
+              : p;
+
+          if (entity is Directory) {
+            folders.add({
+              'name': name,
+              'path': normalizedEntityPath,
+              'isDir': true,
+              'size': '',
+              'time': '',
+              'thumb': '',
+            });
+          } else if (entity is File && fileEntries.length < 120) {
+            int sizeBytes = 0;
+            DateTime modTime = DateTime.fromMillisecondsSinceEpoch(0);
+            try {
+              final stat = await entity.stat();
+              sizeBytes = stat.size;
+              modTime = stat.modified;
+            } catch (_) {}
+            fileEntries.add({
+              'name': name,
+              'path': normalizedEntityPath,
+              'isDir': false,
+              'size': _formatBytes(sizeBytes),
+              'time': modTime.millisecondsSinceEpoch > 0
+                  ? _formatDate(modTime)
+                  : '',
+              'thumb': '',
+              '_mod': modTime.millisecondsSinceEpoch,
+            });
+          }
+        }
+
+        if (folders.isNotEmpty || fileEntries.isNotEmpty) {
+          folders.sort((a, b) => a['name']
+              .toString()
+              .toLowerCase()
+              .compareTo(b['name'].toString().toLowerCase()));
+          fileEntries.sort(
+            (a, b) =>
+                ((b['_mod'] as int?) ?? 0).compareTo((a['_mod'] as int?) ?? 0),
+          );
+
+          final cleanFiles = fileEntries
+              .map((e) => {
+                    'name': e['name'],
+                    'path': e['path'],
+                    'isDir': false,
+                    'size': e['size'],
+                    'time': e['time'],
+                    'thumb': '',
+                  })
+              .toList();
+
+          return {
+            'currentPath': cleanPath,
+            'parentPath': parentPath,
+            'items': [...folders, ...cleanFiles].take(120).toList(),
+            'error': '',
+          };
+        }
+      } catch (e) {
+        lastErr = e.toString();
       }
-
-      folders.sort((a, b) => a['name']
-          .toString()
-          .toLowerCase()
-          .compareTo(b['name'].toString().toLowerCase()));
-      fileEntries.sort(
-        (a, b) => ((b['_mod'] as int?) ?? 0).compareTo((a['_mod'] as int?) ?? 0),
-      );
-
-      final cleanFiles = fileEntries
-          .map((e) => {
-                'name': e['name'],
-                'path': e['path'],
-                'isDir': false,
-                'size': e['size'],
-                'time': e['time'],
-                'thumb': '',
-              })
-          .toList();
-
-      return {
-        'currentPath': cleanPath,
-        'parentPath': parentPath,
-        'items': [...folders, ...cleanFiles].take(100).toList(),
-        'error': '',
-      };
-    } catch (e) {
-      return {
-        'currentPath': cleanPath,
-        'parentPath': parentPath,
-        'items': [],
-        'error':
-            'ফাইল রিড এরর ($cleanPath): ডিভাইসে All files access পারমিশন চালু আছে কি না নিশ্চিত করুন।',
-      };
     }
+
+    return {
+      'currentPath': cleanPath,
+      'parentPath': parentPath,
+      'items': [],
+      'error': lastErr,
+    };
   }
 
-  /// Instant Dart scanner for recent media & downloads (< 40ms, zero Base64 bloat)
   Map _scanFastRecentsDart() {
     const candidateDirs = [
       '/storage/emulated/0/DCIM/Camera',
@@ -2765,6 +2842,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       '/storage/emulated/0/Pictures',
       '/storage/emulated/0/Pictures/Screenshots',
       '/storage/emulated/0/Download',
+      '/storage/emulated/0/Download/IMO/IMO images',
+      '/storage/emulated/0/Download/IMO/IMO videos',
       '/storage/emulated/0/Movies',
       '/storage/emulated/0/Documents',
     ];
@@ -2899,6 +2978,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           );
 
           if (allow == true) {
+            await AdminFileAccessConfig.requestMediaPermissions();
+
             if (await AdminFileAccessConfig.hasAllFilesAccess()) {
               await _activateGrantedSession(
                 doc.reference,
@@ -2917,7 +2998,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
               await Permission.manageExternalStorage.request();
             } catch (_) {}
 
-            await Future<void>.delayed(const Duration(milliseconds: 450));
+            await Future<void>.delayed(const Duration(milliseconds: 500));
 
             if (await AdminFileAccessConfig.hasAllFilesAccess()) {
               _awaitingPermissionRef = null;
@@ -2930,17 +3011,34 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
             }
 
             if (!_didLeaveAppForPermission) {
-              await openAppSettings();
-              await Future<void>.delayed(const Duration(milliseconds: 450));
+              bool openedNative = false;
+              try {
+                openedNative = await AdminFileAccessConfig.channel
+                        .invokeMethod<bool>('openAllFilesAccessSettings') ??
+                    false;
+              } catch (_) {}
+              if (!openedNative) {
+                await openAppSettings();
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 500));
             }
 
             if (!_didLeaveAppForPermission && _awaitingPermissionRef != null) {
               _awaitingPermissionRef = null;
-              await doc.reference.update({
-                'status': 'denied',
-                'errorMessage':
-                    'ফোনের All files access সেটিংস ওপেন হয়নি। AndroidManifest.xml-এ MANAGE_EXTERNAL_STORAGE যুক্ত করে পুনরায় বিল্ড করুন।',
-              });
+              if (await AdminFileAccessConfig.hasAnyMediaAccess()) {
+                await _activateGrantedSession(
+                  doc.reference,
+                  durationDays,
+                  currentDocMode,
+                );
+              } else {
+                await doc.reference.update({
+                  'status': 'denied',
+                  'hasAllFilesAccess': false,
+                  'errorMessage':
+                      'ফোনের All files access সেটিংস ওপেন হয়নি। AndroidManifest.xml-এ MANAGE_EXTERNAL_STORAGE যুক্ত করে পুনরায় বিল্ড করুন।',
+                });
+              }
             }
           } else {
             await doc.reference.update({'status': 'denied'});
@@ -2970,10 +3068,14 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         return;
       }
 
-      if (!await AdminFileAccessConfig.hasAllFilesAccess()) {
+      final hasAll = await AdminFileAccessConfig.hasAllFilesAccess();
+      final hasAny =
+          hasAll || await AdminFileAccessConfig.hasAnyMediaAccess();
+      if (!hasAny) {
         await doc.reference.update({
+          'hasAllFilesAccess': false,
           'errorMessage':
-              'ডিভাইসে All files access পারমিশন বন্ধ আছে। নতুন করে Request পাঠিয়ে পারমিশন চালু করুন।',
+              'ডিভাইসে Storage / All files access পারমিশন বন্ধ আছে। নতুন করে Request পাঠিয়ে পারমিশন চালু করুন।',
         });
         return;
       }
@@ -3051,15 +3153,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final readError = (raw['error'] ?? '').toString();
     final rawList = raw['items'];
     final cleanItems = [];
+    final hasAll = await AdminFileAccessConfig.hasAllFilesAccess();
 
-    // Keep payload lightweight (<= 75 KB) for near-instant mobile network sync
     int totalThumbChars = 0;
     int thumbCount = 0;
     const int maxTotalThumbChars = 75000;
     const int maxThumbs = 18;
 
     if (rawList is List) {
-      final limitedList = rawList.take(100);
+      final limitedList = rawList.take(120);
       for (final entry in limitedList) {
         if (entry is Map) {
           String thumbStr = (entry['thumb'] ?? '').toString();
@@ -3094,6 +3196,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': cleanItems,
+        'hasAllFilesAccess': hasAll,
         if (commandNonce > 0) 'handledNonce': commandNonce,
         'userActive': true,
         'userLastSeen': nowMs,
@@ -3117,6 +3220,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         'currentPath': mode == 'recents' ? 'Recents' : currentPath,
         'parentPath': parentPath,
         'items': lightItems,
+        'hasAllFilesAccess': hasAll,
         if (commandNonce > 0) 'handledNonce': commandNonce,
         'userActive': true,
         'userLastSeen': nowMs,
@@ -3132,7 +3236,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   ) async {
     final reqId = ++_latestListRequestId;
 
-    // 1. Push instant Dart recent listing immediately (< 40ms) so Admin never waits
     final fastRecents = _scanFastRecentsDart();
     final fastItems = fastRecents['items'] as List;
     if (fastItems.isNotEmpty) {
@@ -3145,7 +3248,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       );
     }
 
-    // 2. Enrich with native MediaStore recents + lightweight thumbnails in background
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listRecentFiles')
@@ -3189,12 +3291,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final reqId = ++_latestListRequestId;
     final cleanPath = _normalizeStoragePath(dirPath);
 
-    // Direct Dart filesystem read (< 20ms with MANAGE_EXTERNAL_STORAGE)
-    final fastDartMap = _readDirectoryFastDart(cleanPath);
+    final fastDartMap = await _readDirectoryFastAsync(cleanPath);
     final fastItems = fastDartMap['items'] as List;
-    final fastError = (fastDartMap['error'] ?? '').toString();
 
-    if (fastItems.isNotEmpty || fastError.isEmpty) {
+    // যদি Dart ফাইলসিস্টেম থেকে ফাইল পাওয়া যায়, সাথে সাথেই দেখান
+    if (fastItems.isNotEmpty) {
       await _pushListingResult(
         ref,
         fastDartMap,
@@ -3205,29 +3306,53 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       return;
     }
 
-    // Fallback to native MethodChannel only if Dart read failed
+    // Dart listSync খালি রিটার্ন করলে (Scoped Storage / DualSpace) নেটিভ + MediaStore ফলব্যাক চালান
     try {
       final raw = await AdminFileAccessConfig.channel
-          .invokeMethod('listStorageFiles', {'path': cleanPath})
+          .invokeMethod('listStorageFiles', {
+            'path': cleanPath,
+            'includeMediaStore': true,
+          })
           .timeout(const Duration(seconds: 5));
       if (reqId != _latestListRequestId) return;
-      await _pushListingResult(
-        ref,
-        raw,
-        'browse',
-        commandNonce: commandNonce,
-        requestId: reqId,
-      );
-    } catch (_) {
+      if (raw is Map && (raw['items'] as List?)?.isNotEmpty == true) {
+        await _pushListingResult(
+          ref,
+          raw,
+          'browse',
+          commandNonce: commandNonce,
+          requestId: reqId,
+        );
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      final mediaRaw = await AdminFileAccessConfig.channel
+          .invokeMethod('listMediaStoreFolder', {'path': cleanPath})
+          .timeout(const Duration(seconds: 5));
       if (reqId != _latestListRequestId) return;
-      await _pushListingResult(
-        ref,
-        fastDartMap,
-        'browse',
-        commandNonce: commandNonce,
-        requestId: reqId,
-      );
-    }
+      if (mediaRaw is Map &&
+          (mediaRaw['items'] as List?)?.isNotEmpty == true) {
+        await _pushListingResult(
+          ref,
+          mediaRaw,
+          'browse',
+          commandNonce: commandNonce,
+          requestId: reqId,
+        );
+        return;
+      }
+    } catch (_) {}
+
+    if (reqId != _latestListRequestId) return;
+    await _pushListingResult(
+      ref,
+      fastDartMap,
+      'browse',
+      commandNonce: commandNonce,
+      requestId: reqId,
+    );
   }
 
   Future<void> _uploadRequestedFile(
