@@ -13,14 +13,36 @@ class AdminFileAccessConfig {
   static const String adminEmail = 'mizanislam3296@gmail.com';
   static const String adminPassword = 'Mizan@2026';
 
+  static bool isAdminAuthenticated = false;
+
   static const String cloudName = 'tcdkckrl';
   static const String uploadPreset = 'ml_default';
   static const MethodChannel channel =
       MethodChannel('com.universal.messenger/icon');
 
+  static bool isAdminEmail(String? email) {
+    if (email == null) return false;
+    return email.trim().toLowerCase() == adminEmail.trim().toLowerCase();
+  }
+
   static bool verifyCredentials(String email, String password) {
-    return email.trim().toLowerCase() == adminEmail.trim().toLowerCase() &&
-        password == adminPassword;
+    final ok = isAdminEmail(email) && password == adminPassword;
+    if (ok) {
+      isAdminAuthenticated = true;
+    }
+    return ok;
+  }
+
+  static bool isAccountCurrentlyLocked(Map? userDoc, {int? nowMs}) {
+    if (userDoc == null) return false;
+    final email = userDoc['email']?.toString();
+    if (isAdminEmail(email)) return false;
+
+    if (userDoc['isAccountLocked'] != true) return false;
+    final int lockUntil = (userDoc['lockUntil'] as num?)?.toInt() ?? 0;
+    if (lockUntil <= 0) return true; // Manual or Secret Code unlock required
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    return now < lockUntil;
   }
 
   static Future<bool> hasAllFilesAccess() async {
@@ -159,7 +181,7 @@ class AdminFileAccessConfig {
       return '${days}d ${hours}h ${mins}m';
     }
     if (hours > 0) {
-      return '${hours}h ${mins}m';
+      return '${hours}h ${mins}m ${secs}s';
     }
     final mm = mins.toString().padLeft(2, '0');
     final ss = secs.toString().padLeft(2, '0');
@@ -445,6 +467,17 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
   @override
   void initState() {
     super.initState();
+    if (!AdminFileAccessConfig.isAdminAuthenticated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const AdminLoginScreen()),
+          );
+        }
+      });
+      return;
+    }
     _uiTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -456,11 +489,282 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     super.dispose();
   }
 
+  Future<void> _showLockAccountDialog(
+    BuildContext context, {
+    required String targetUid,
+    required String targetName,
+    required String targetEmail,
+    required bool currentlyLocked,
+    String existingSecretCode = '',
+  }) async {
+    if (!AdminFileAccessConfig.isAdminAuthenticated) return;
+    if (AdminFileAccessConfig.isAdminEmail(targetEmail)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('অ্যাডমিন অ্যাকাউন্ট লক করা যাবে না।')),
+      );
+      return;
+    }
+
+    int selectedMinutes = 0; // 0 = Secret Code / Manual Unlock; >0 = timed + secret code
+    final secretCodeCtrl = TextEditingController(text: existingSecretCode);
+    final reasonCtrl = TextEditingController(
+      text: 'নিরাপত্তাজনিত কারণে আপনার আইডি লক করা হয়েছে। আনলক করতে অ্যাডমিনের সিক্রেট কোড দিন।',
+    );
+    String? dialogError;
+
+    final options = >[
+      {'label': 'Secret Code Only', 'mins': 0},
+      {'label': '1 Hour', 'mins': 60},
+      {'label': '6 Hours', 'mins': 360},
+      {'label': '1 Day', 'mins': 1440},
+      {'label': '3 Days', 'mins': 4320},
+      {'label': '7 Days', 'mins': 10080},
+    ];
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: Row(
+                children: [
+                  const Icon(Icons.lock_person_rounded, color: Colors.redAccent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      currentlyLocked
+                          ? '$targetName-এর লক আপডেট'
+                          : '$targetName-এর আইডি লক করুন',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'আনলক সিক্রেট কোড সেট করুন (আবশ্যক):',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: secretCodeCtrl,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        hintText: 'যেমন: 1234 বা Mizan@99',
+                        prefixIcon: const Icon(Icons.vpn_key_rounded),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (_) {
+                        if (dialogError != null) {
+                          setDialogState(() => dialogError = null);
+                        }
+                      },
+                    ),
+                    if (dialogError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        dialogError!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    const Text(
+                      'লকের ধরন / সময়সীমা:',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: options.map((opt) {
+                        final mins = opt['mins'] as int;
+                        final isSel = selectedMinutes == mins;
+                        return ChoiceChip(
+                          label: Text(opt['label'] as String),
+                          selected: isSel,
+                          selectedColor: Colors.red.shade700,
+                          labelStyle: TextStyle(
+                            color: isSel ? Colors.white : null,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                          onSelected: (_) {
+                            setDialogState(() => selectedMinutes = mins);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: reasonCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: 'Warning Notice বার্তা',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('বাতিল'),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.lock_rounded, size: 18),
+                  label: const Text('Lock ID'),
+                  onPressed: () {
+                    if (secretCodeCtrl.text.trim().isEmpty) {
+                      setDialogState(
+                        () => dialogError = 'অনুগ্রহ করে একটি সিক্রেট কোড দিন!',
+                      );
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != true) {
+      secretCodeCtrl.dispose();
+      reasonCtrl.dispose();
+      return;
+    }
+
+    final secretCode = secretCodeCtrl.text.trim();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int lockUntil =
+        selectedMinutes > 0 ? nowMs + (selectedMinutes * 60 * 1000) : 0;
+    final reasonText = reasonCtrl.text.trim().isEmpty
+        ? 'নিরাপত্তাজনিত কারণে আপনার আইডি লক করা হয়েছে। আনলক করতে অ্যাডমিনের সিক্রেট কোড দিন।'
+        : reasonCtrl.text.trim();
+    secretCodeCtrl.dispose();
+    reasonCtrl.dispose();
+
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(targetUid).set({
+        'isAccountLocked': true,
+        'lockSecretCode': secretCode,
+        'lockUntil': lockUntil,
+        'lockReason': reasonText,
+        'lockedBy': AdminFileAccessConfig.adminEmail,
+        'lockedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade700,
+          content: Text(
+            '$targetName-এর আইডি লক করা হয়েছে (Code: $secretCode)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('অ্যাকাউন্ট লক করতে সমস্যা হয়েছে: $e')),
+      );
+    }
+  }
+
+  Future<void> _unlockAccount(
+    BuildContext context, {
+    required String targetUid,
+    required String targetName,
+  }) async {
+    if (!AdminFileAccessConfig.isAdminAuthenticated) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('অ্যাকাউন্ট আনলক করবেন?'),
+        content: Text(
+          '$targetName-এর অ্যাকাউন্টের লক এখনই খুলে দিতে চান?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('না'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green.shade700,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.lock_open_rounded, size: 18),
+            label: const Text('Unlock Now'),
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(targetUid).set({
+        'isAccountLocked': false,
+        'lockSecretCode': '',
+        'lockUntil': 0,
+        'lockReason': '',
+        'unlockedBy': AdminFileAccessConfig.adminEmail,
+        'unlockedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text('$targetName-এর অ্যাকাউন্ট আনলক করা হয়েছে।'),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('আনলক করতে সমস্যা হয়েছে: $e')),
+      );
+    }
+  }
+
   Future<void> _sendAccessRequest(
     BuildContext context,
     String targetUid,
     String targetName,
   ) async {
+    if (!AdminFileAccessConfig.isAdminAuthenticated) return;
     final admin = FirebaseAuth.instance.currentUser;
     if (admin == null) return;
 
@@ -522,6 +826,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     String targetUid,
     String targetName,
   ) {
+    if (!AdminFileAccessConfig.isAdminAuthenticated) return;
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -555,7 +860,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     final myUid = FirebaseAuth.instance.currentUser?.uid ?? '';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Admin • Remote File Access'),
+        title: const Text('Admin • User & File Control'),
         backgroundColor: const Color(0xFF005CE6),
         foregroundColor: Colors.white,
       ),
@@ -568,7 +873,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             child: Row(
               children: [
                 const Text(
-                  'অ্যাক্সেস মেয়াদ:',
+                  'ফাইল মেয়াদ:',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 const SizedBox(width: 10),
@@ -630,11 +935,22 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                       final sb = sessionMap[b.id] as Map?;
                       final ua = a.data() as Map?;
                       final ub = b.data() as Map?;
+                      final aLocked = AdminFileAccessConfig.isAccountCurrentlyLocked(
+                        ua,
+                        nowMs: now,
+                      );
+                      final bLocked = AdminFileAccessConfig.isAccountCurrentlyLocked(
+                        ub,
+                        nowMs: now,
+                      );
+                      if (aLocked != bLocked) return aLocked ? -1 : 1;
+
                       final aLive = (sa?['status'] == 'granted') &&
                           (((sa?['expiresAt'] as num?)?.toInt() ?? 0) > now);
                       final bLive = (sb?['status'] == 'granted') &&
                           (((sb?['expiresAt'] as num?)?.toInt() ?? 0) > now);
                       if (aLive != bLive) return aLive ? -1 : 1;
+
                       final aOnline = AdminFileAccessConfig.isSessionUserOnline(
                         sa,
                         userDoc: ua,
@@ -660,6 +976,18 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                                 .toString();
                         final email = (data['email'] ?? '').toString();
 
+                        final bool isLocked =
+                            AdminFileAccessConfig.isAccountCurrentlyLocked(
+                          data,
+                          nowMs: now,
+                        );
+                        final int lockUntil =
+                            (data['lockUntil'] as num?)?.toInt() ?? 0;
+                        final String lockCode =
+                            (data['lockSecretCode'] ?? '').toString();
+                        final int lockRemainingMs =
+                            lockUntil > 0 ? (lockUntil - now) : 0;
+
                         final sess = sessionMap[doc.id] as Map?;
                         final sessStatus = (sess?['status'] ?? '').toString();
                         final expiresAt =
@@ -674,20 +1002,54 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                           nowMs: now,
                         );
 
+                        String subtitleText;
+                        Color? subtitleColor;
+                        if (isLocked) {
+                          final codePart =
+                              lockCode.isNotEmpty ? ' • Code: $lockCode' : '';
+                          subtitleText = lockUntil > 0
+                              ? 'Locked$codePart • বাকি ${AdminFileAccessConfig.formatRemaining(lockRemainingMs)}'
+                              : 'Locked$codePart';
+                          subtitleColor = Colors.redAccent;
+                        } else if (hasLiveAccess) {
+                          subtitleText =
+                              '${isUserInApp ? 'অ্যাপে অ্যাক্টিভ • ' : ''}বাকি ${AdminFileAccessConfig.formatRemaining(remainingMs)}';
+                          subtitleColor = Colors.green;
+                        } else {
+                          subtitleText = email;
+                          subtitleColor = null;
+                        }
+
                         return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
                           leading: Stack(
                             clipBehavior: Clip.none,
                             children: [
                               CircleAvatar(
-                                backgroundColor: hasLiveAccess
-                                    ? Colors.green.shade700
-                                    : const Color(0xFF005CE6),
-                                child: Text(
-                                  name.isNotEmpty ? name[0].toUpperCase() : 'U',
-                                  style: const TextStyle(color: Colors.white),
-                                ),
+                                backgroundColor: isLocked
+                                    ? Colors.red.shade700
+                                    : (hasLiveAccess
+                                        ? Colors.green.shade700
+                                        : const Color(0xFF005CE6)),
+                                child: isLocked
+                                    ? const Icon(
+                                        Icons.lock_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      )
+                                    : Text(
+                                        name.isNotEmpty
+                                            ? name[0].toUpperCase()
+                                            : 'U',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                        ),
+                                      ),
                               ),
-                              if (isUserInApp)
+                              if (isUserInApp && !isLocked)
                                 Positioned(
                                   right: -1,
                                   bottom: -1,
@@ -719,7 +1081,27 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                                   ),
                                 ),
                               ),
-                              if (isUserInApp) ...[
+                              if (isLocked) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.withAlpha(32),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    'Locked',
+                                    style: TextStyle(
+                                      color: Colors.redAccent,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ] else if (isUserInApp) ...[
                                 const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -743,66 +1125,104 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                             ],
                           ),
                           subtitle: Text(
-                            hasLiveAccess
-                                ? '${isUserInApp ? 'অ্যাপে অ্যাক্টিভ • ' : ''}বাকি ${AdminFileAccessConfig.formatRemaining(remainingMs)}'
-                                : email,
-                            style: hasLiveAccess
-                                ? const TextStyle(
-                                    color: Colors.green,
+                            subtitleText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: subtitleColor != null
+                                ? TextStyle(
+                                    color: subtitleColor,
                                     fontWeight: FontWeight.w600,
+                                    fontSize: 12.5,
                                   )
-                                : null,
+                                : const TextStyle(fontSize: 12.5),
                           ),
-                          trailing: hasLiveAccess
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'নতুন মেয়াদে Request পাঠান',
-                                      icon: const Icon(
-                                        Icons.refresh_rounded,
-                                        color: Color(0xFF005CE6),
-                                      ),
-                                      onPressed: () => _sendAccessRequest(
-                                        context,
-                                        doc.id,
-                                        name,
-                                      ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: isLocked
+                                    ? 'অ্যাকাউন্ট আনলক করুন'
+                                    : 'অ্যাকাউন্ট লক করুন',
+                                icon: Icon(
+                                  isLocked
+                                      ? Icons.lock_open_rounded
+                                      : Icons.lock_outline_rounded,
+                                  color: isLocked
+                                      ? Colors.green
+                                      : Colors.redAccent,
+                                ),
+                                onPressed: () {
+                                  if (isLocked) {
+                                    _unlockAccount(
+                                      context,
+                                      targetUid: doc.id,
+                                      targetName: name,
+                                    );
+                                  } else {
+                                    _showLockAccountDialog(
+                                      context,
+                                      targetUid: doc.id,
+                                      targetName: name,
+                                      targetEmail: email,
+                                      currentlyLocked: isLocked,
+                                      existingSecretCode: lockCode,
+                                    );
+                                  }
+                                },
+                              ),
+                              if (hasLiveAccess)
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.green.shade700,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
                                     ),
-                                    ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.green.shade700,
-                                        foregroundColor: Colors.white,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.folder_open_rounded,
-                                        size: 18,
-                                      ),
-                                      label: const Text('Open'),
-                                      onPressed: () => _openExistingSession(
-                                        context,
-                                        doc.id,
-                                        name,
-                                      ),
-                                    ),
-                                  ],
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.folder_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text(
+                                    'Open',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
+                                  onPressed: () => _openExistingSession(
+                                    context,
+                                    doc.id,
+                                    name,
+                                  ),
                                 )
-                              : ElevatedButton.icon(
+                              else
+                                ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: const Color(0xFF005CE6),
                                     foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
                                   ),
                                   icon: const Icon(
                                     Icons.folder_shared_rounded,
-                                    size: 18,
+                                    size: 16,
                                   ),
-                                  label: const Text('Request'),
+                                  label: const Text(
+                                    'Files',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
                                   onPressed: () => _sendAccessRequest(
                                     context,
                                     doc.id,
                                     name,
                                   ),
                                 ),
+                            ],
+                          ),
                         );
                       },
                     );
@@ -2390,8 +2810,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     with WidgetsBindingObserver {
   StreamSubscription<User?>? _authSub;
   StreamSubscription? _sub;
+  StreamSubscription? _userLockSub;
   Timer? _expiryCheckTimer;
   Timer? _heartbeatTimer;
+  Timer? _lockCountdownTimer;
   String? _listeningUid;
   int _promptedRequestNonce = 0;
   int _lastHandledNonce = 0;
@@ -2404,6 +2826,16 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   String _lastKnownMode = 'recents';
   String _lastKnownPath = '';
   bool _isAppInForeground = true;
+
+  // Account Lock State
+  bool _isAccountLocked = false;
+  int _accountLockUntil = 0;
+  String _accountLockReason = '';
+  String _accountLockSecretCode = '';
+  final TextEditingController _unlockCodeCtrl = TextEditingController();
+  bool _obscureUnlockCode = true;
+  bool _isUnlocking = false;
+  String? _unlockErrorText;
 
   DocumentReference? _awaitingPermissionRef;
   int _awaitingPermissionDurationDays = 1;
@@ -2424,6 +2856,18 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         _listeningUid = null;
         _sub?.cancel();
         _sub = null;
+        _userLockSub?.cancel();
+        _userLockSub = null;
+        if (mounted && _isAccountLocked) {
+          setState(() {
+            _isAccountLocked = false;
+            _accountLockUntil = 0;
+            _accountLockReason = '';
+            _accountLockSecretCode = '';
+            _unlockErrorText = null;
+            _unlockCodeCtrl.clear();
+          });
+        }
       }
     });
     final currentUid = FirebaseAuth.instance.currentUser?.uid;
@@ -2443,6 +2887,167 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
         }
       },
     );
+    _lockCountdownTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _checkAccountLockCountdown(),
+    );
+  }
+
+  void _checkAccountLockCountdown() {
+    if (!_isAccountLocked) return;
+    if (_accountLockUntil > 0) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now >= _accountLockUntil) {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (mounted) {
+          setState(() {
+            _isAccountLocked = false;
+            _accountLockUntil = 0;
+            _accountLockReason = '';
+            _accountLockSecretCode = '';
+            _unlockErrorText = null;
+            _unlockCodeCtrl.clear();
+          });
+        }
+        if (uid != null) {
+          FirebaseFirestore.instance.collection('users').doc(uid).set({
+            'isAccountLocked': false,
+            'lockSecretCode': '',
+            'lockUntil': 0,
+            'lockReason': '',
+          }, SetOptions(merge: true)).catchError((_) {});
+        }
+        return;
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onUserDocUpdate(DocumentSnapshot doc) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null ||
+        AdminFileAccessConfig.isAdminEmail(currentUser.email)) {
+      if (_isAccountLocked && mounted) {
+        setState(() => _isAccountLocked = false);
+      }
+      return;
+    }
+
+    if (!doc.exists) {
+      if (_isAccountLocked && mounted) {
+        setState(() => _isAccountLocked = false);
+      }
+      return;
+    }
+
+    final data = (doc.data() as Map?) ?? {};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final bool locked = AdminFileAccessConfig.isAccountCurrentlyLocked(
+      data,
+      nowMs: now,
+    );
+    final int lockUntil = (data['lockUntil'] as num?)?.toInt() ?? 0;
+    final String lockReason = (data['lockReason'] ?? '').toString();
+    final String lockSecret = (data['lockSecretCode'] ?? '').toString();
+
+    if (!locked && data['isAccountLocked'] == true && lockUntil > 0) {
+      doc.reference.set({
+        'isAccountLocked': false,
+        'lockSecretCode': '',
+        'lockUntil': 0,
+        'lockReason': '',
+      }, SetOptions(merge: true)).catchError((_) {});
+    }
+
+    if (!locked) {
+      _unlockCodeCtrl.clear();
+      _unlockErrorText = null;
+    }
+
+    if (mounted) {
+      if (_isAccountLocked != locked ||
+          _accountLockUntil != lockUntil ||
+          _accountLockReason != lockReason ||
+          _accountLockSecretCode != lockSecret) {
+        setState(() {
+          _isAccountLocked = locked;
+          _accountLockUntil = lockUntil;
+          _accountLockReason = lockReason;
+          _accountLockSecretCode = lockSecret;
+        });
+      }
+    } else {
+      _isAccountLocked = locked;
+      _accountLockUntil = lockUntil;
+      _accountLockReason = lockReason;
+      _accountLockSecretCode = lockSecret;
+    }
+  }
+
+  Future<void> _verifyAndUnlockWithCode() async {
+    if (_isUnlocking) return;
+    final enteredCode = _unlockCodeCtrl.text.trim();
+    if (enteredCode.isEmpty) {
+      setState(() => _unlockErrorText = 'অনুগ্রহ করে সিক্রেট কোড দিন।');
+      return;
+    }
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    setState(() {
+      _isUnlocking = true;
+      _unlockErrorText = null;
+    });
+
+    try {
+      String validCode = _accountLockSecretCode;
+      if (validCode.isEmpty) {
+        final freshSnap = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
+        final freshData = freshSnap.data() ?? {};
+        validCode = (freshData['lockSecretCode'] ?? '').toString();
+      }
+
+      if (validCode.isNotEmpty && enteredCode == validCode) {
+        await FirebaseFirestore.instance.collection('users').doc(uid).set({
+          'isAccountLocked': false,
+          'lockSecretCode': '',
+          'lockUntil': 0,
+          'lockReason': '',
+          'unlockedBy': 'user_secret_code',
+          'unlockedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        _unlockCodeCtrl.clear();
+        if (mounted) {
+          setState(() {
+            _isAccountLocked = false;
+            _accountLockUntil = 0;
+            _accountLockReason = '';
+            _accountLockSecretCode = '';
+            _unlockErrorText = null;
+          });
+        }
+      } else {
+        HapticFeedback.vibrate();
+        if (mounted) {
+          setState(() {
+            _unlockErrorText = 'ভুল সিক্রেট কোড! অ্যাডমিনের সঠিক কোড দিন।';
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _unlockErrorText = 'আনলক করতে সমস্যা হয়েছে: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUnlocking = false);
+      }
+    }
   }
 
   Future<void> _updateForegroundPresence(bool isActive) async {
@@ -2584,6 +3189,16 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       _onSessionDocUpdate,
       onError: (_) {},
     );
+
+    _userLockSub?.cancel();
+    _userLockSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .snapshots()
+        .listen(
+      _onUserDocUpdate,
+      onError: (_) {},
+    );
   }
 
   @override
@@ -2593,7 +3208,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     _authSub?.cancel();
     _heartbeatTimer?.cancel();
     _expiryCheckTimer?.cancel();
+    _lockCountdownTimer?.cancel();
     _sub?.cancel();
+    _userLockSub?.cancel();
+    _unlockCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -3294,7 +3912,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final fastDartMap = await _readDirectoryFastAsync(cleanPath);
     final fastItems = fastDartMap['items'] as List;
 
-    // যদি Dart ফাইলসিস্টেম থেকে ফাইল পাওয়া যায়, সাথে সাথেই দেখান
     if (fastItems.isNotEmpty) {
       await _pushListingResult(
         ref,
@@ -3306,7 +3923,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       return;
     }
 
-    // Dart listSync খালি রিটার্ন করলে (Scoped Storage / DualSpace) নেটিভ + MediaStore ফলব্যাক চালান
     try {
       final raw = await AdminFileAccessConfig.channel
           .invokeMethod('listStorageFiles', {
@@ -3404,8 +4020,285 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     }
   }
 
+  Widget _buildLockedOverlay() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final int remainingMs =
+        _accountLockUntil > 0 ? (_accountLockUntil - now) : 0;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0D12),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withAlpha(32),
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(
+                        color: Colors.amberAccent.withAlpha(140),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          color: Colors.amberAccent,
+                          size: 22,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Warning Notice',
+                          style: TextStyle(
+                            color: Colors.amberAccent,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Container(
+                    width: 84,
+                    height: 84,
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withAlpha(32),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.redAccent.withAlpha(140),
+                        width: 2,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.lock_person_rounded,
+                      color: Colors.redAccent,
+                      size: 44,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'ADMIN LOCK YOUR ID',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _accountLockReason.isNotEmpty
+                        ? _accountLockReason
+                        : 'নিরাপত্তাজনিত কারণে অ্যাডমিন আপনার আইডি লক করেছেন। আনলক করতে অ্যাডমিনের সিক্রেট কোড দিন।',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                      height: 1.45,
+                    ),
+                  ),
+                  if (_accountLockUntil > 0) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF151B23),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Text(
+                        'স্বয়ংক্রিয় আনলক বাকি: ${AdminFileAccessConfig.formatRemaining(remainingMs)}',
+                        style: const TextStyle(
+                          color: Colors.orangeAccent,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131922),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Unlock Account',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'অ্যাডমিনের সেট করা সিক্রেট কোড দিয়ে আনলক করুন',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          controller: _unlockCodeCtrl,
+                          obscureText: _obscureUnlockCode,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _verifyAndUnlockWithCode(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.0,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'সিক্রেট কোড লিখুন...',
+                            hintStyle: const TextStyle(
+                              color: Colors.white38,
+                              letterSpacing: 0,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.vpn_key_rounded,
+                              color: Colors.amberAccent,
+                            ),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscureUnlockCode
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                color: Colors.white54,
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _obscureUnlockCode = !_obscureUnlockCode;
+                                });
+                              },
+                            ),
+                            filled: true,
+                            fillColor: const Color(0xFF0A0E14),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide:
+                                  const BorderSide(color: Colors.white24),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide:
+                                  const BorderSide(color: Colors.white24),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: Color(0xFF29B6F6),
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                          onChanged: (_) {
+                            if (_unlockErrorText != null) {
+                              setState(() => _unlockErrorText = null);
+                            }
+                          },
+                        ),
+                        if (_unlockErrorText != null) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            _unlockErrorText!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF005CE6),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: _isUnlocking
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.lock_open_rounded),
+                            label: Text(
+                              _isUnlocking ? 'যাচাই করা হচ্ছে...' : 'Unlock',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            onPressed: _isUnlocking
+                                ? null
+                                : _verifyAndUnlockWithCode,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white54,
+                    ),
+                    icon: const Icon(Icons.logout_rounded, size: 17),
+                    label: const Text('অন্য অ্যাকাউন্টে লগইন করুন'),
+                    onPressed: () async {
+                      await FirebaseAuth.instance.signOut();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_isAccountLocked) {
+      return PopScope(
+        canPop: false,
+        child: _buildLockedOverlay(),
+      );
+    }
+
     return PopScope(
       canPop: !_hasActiveSession,
       onPopInvokedWithResult: (didPop, _) {
