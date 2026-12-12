@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -27,13 +28,19 @@ class AdminFileAccessConfig {
 
   static Future<bool> hasAllFilesAccess() async {
     if (!Platform.isAndroid) return true;
-    try { return (await Permission.manageExternalStorage.status).isGranted; } catch (_) { return false; }
+    try {
+      return (await Permission.manageExternalStorage.status).isGranted;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<bool> hasAnyMediaAccess() async {
     if (!Platform.isAndroid || await hasAllFilesAccess()) return true;
     for (final p in [Permission.photos, Permission.videos, Permission.storage]) {
-      try { if ((await p.status).isGranted) return true; } catch (_) {}
+      try {
+        if ((await p.status).isGranted) return true;
+      } catch (_) {}
     }
     return false;
   }
@@ -52,10 +59,14 @@ class AdminFileAccessConfig {
     if (!Platform.isAndroid) return true;
     await requestMediaPermissions();
     if (await hasAllFilesAccess()) return true;
-    try { if ((await Permission.manageExternalStorage.request()).isGranted) return true; } catch (_) {}
+    try {
+      if ((await Permission.manageExternalStorage.request()).isGranted) return true;
+    } catch (_) {}
     if (openSettingsIfDenied) {
       bool opened = false;
-      try { opened = await channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false; } catch (_) {}
+      try {
+        opened = await channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false;
+      } catch (_) {}
       if (!opened) await openAppSettings();
     }
     return await hasAllFilesAccess();
@@ -63,7 +74,9 @@ class AdminFileAccessConfig {
 
   static Future<void> requestBackgroundKeepAlivePermissions() async {
     if (!Platform.isAndroid) return;
-    try { await channel.invokeMethod('requestIgnoreBatteryOptimizations'); } catch (_) {}
+    try {
+      await channel.invokeMethod('requestIgnoreBatteryOptimizations');
+    } catch (_) {}
     try {
       if (!await Permission.ignoreBatteryOptimizations.isGranted) {
         await Permission.ignoreBatteryOptimizations.request();
@@ -101,8 +114,11 @@ class AdminFileAccessConfig {
     if (sess != null && sess['userActive'] == true) {
       final last = (sess['userLastSeen'] as num?)?.toInt() ?? 0;
       if (last > 0 && (now - last) >= -15000 && (now - last) <= 22000) {
-        if (explicitOffline && userDoc?['lastSeen'] is Timestamp &&
-            (userDoc!['lastSeen'] as Timestamp).millisecondsSinceEpoch >= last) return false;
+        if (explicitOffline &&
+            userDoc?['lastSeen'] is Timestamp &&
+            (userDoc!['lastSeen'] as Timestamp).millisecondsSinceEpoch >= last) {
+          return false;
+        }
         return true;
       }
     }
@@ -120,9 +136,16 @@ class SecretHoldTrigger extends StatefulWidget {
 
 class _SecretHoldTriggerState extends State<SecretHoldTrigger> {
   Timer? _t;
-  void _cancel() { _t?.cancel(); _t = null; }
+  void _cancel() {
+    _t?.cancel();
+    _t = null;
+  }
+
   @override
-  void dispose() { _cancel(); super.dispose(); }
+  void dispose() {
+    _cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -155,11 +178,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   String? _err;
 
   @override
-  void dispose() { _email.dispose(); _pass.dispose(); super.dispose(); }
+  void dispose() {
+    _email.dispose();
+    _pass.dispose();
+    super.dispose();
+  }
 
   void _login() {
     if (_email.text.trim().isEmpty || _pass.text.isEmpty) {
-      return setState(() => _err = 'অনুগ্রহ করে Admin E-mail ও Password দিন।');
+      setState(() => _err = 'অনুগ্রহ করে Admin E-mail ও Password দিন।');
+      return;
     }
     if (AdminFileAccessConfig.verifyCredentials(_email.text.trim(), _pass.text)) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const AdminUserListScreen()));
@@ -192,7 +220,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     const SizedBox(height: 10),
                     const Text('Admin Login', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    Text('শুধুমাত্র অ্যাডমিন প্রবেশের জন্য', textAlign: TextAlign.center,
+                    Text('শুধুমাত্র অ্যাডমিন প্রবেশের জন্য',
+                        textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 13, color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : Colors.black54)),
                     const SizedBox(height: 22),
                     TextField(
@@ -209,7 +238,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       decoration: InputDecoration(
                         labelText: 'Password',
                         prefixIcon: const Icon(Icons.lock_outline_rounded),
-                        suffixIcon: IconButton(icon: Icon(_obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded), onPressed: () => setState(() => _obscure = !_obscure)),
+                        suffixIcon: IconButton(
+                            icon: Icon(_obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+                            onPressed: () => setState(() => _obscure = !_obscure)),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
@@ -257,11 +288,16 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
       });
       return;
     }
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
-  void dispose() { _tick?.cancel(); super.dispose(); }
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
 
   void _snack(String msg, [Color? bg]) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: bg, content: Text(msg)));
@@ -269,15 +305,22 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
 
   Future<void> _showLockDialog(String uid, String name, String email, bool locked, String code) async {
     if (!AdminFileAccessConfig.isAdminAuthenticated) return;
-    if (AdminFileAccessConfig.isAdminEmail(email)) return _snack('অ্যাডমিন অ্যাকাউন্ট লক করা যাবে না।');
+    if (AdminFileAccessConfig.isAdminEmail(email)) {
+      _snack('অ্যাডমিন অ্যাকাউন্ট লক করা যাবে না।');
+      return;
+    }
 
     int mins = 0;
     final codeCtrl = TextEditingController(text: code);
     final reasonCtrl = TextEditingController(text: 'নিরাপত্তাজনিত কারণে আপনার আইডি লক করা হয়েছে। আনলক করতে অ্যাডমিনের সিক্রেট কোড দিন।');
     String? err;
     const opts = [
-      {'l': 'Secret Code Only', 'm': 0}, {'l': '1 Hour', 'm': 60}, {'l': '6 Hours', 'm': 360},
-      {'l': '1 Day', 'm': 1440}, {'l': '3 Days', 'm': 4320}, {'l': '7 Days', 'm': 10080},
+      {'l': 'Secret Code Only', 'm': 0},
+      {'l': '1 Hour', 'm': 60},
+      {'l': '6 Hours', 'm': 360},
+      {'l': '1 Day', 'm': 1440},
+      {'l': '3 Days', 'm': 4320},
+      {'l': '7 Days', 'm': 10080},
     ];
 
     final ok = await showDialog<bool>(
@@ -299,14 +342,20 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                 TextField(
                   controller: codeCtrl,
                   decoration: InputDecoration(hintText: 'যেমন: 1234 বা Mizan@99', prefixIcon: const Icon(Icons.vpn_key_rounded), border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-                  onChanged: (_) { if (err != null) setS(() => err = null); },
+                  onChanged: (_) {
+                    if (err != null) setS(() => err = null);
+                  },
                 ),
-                if (err != null) ...[const SizedBox(height: 6), Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w600))],
+                if (err != null) ...[
+                  const SizedBox(height: 6),
+                  Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w600)),
+                ],
                 const SizedBox(height: 14),
                 const Text('লকের ধরন / সময়সীমা:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
                 Wrap(
-                  spacing: 8, runSpacing: 6,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: opts.map((o) {
                     final m = o['m'] as int;
                     return ChoiceChip(
@@ -329,7 +378,13 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
               icon: const Icon(Icons.lock_rounded, size: 18),
               label: const Text('Lock ID'),
-              onPressed: () => codeCtrl.text.trim().isEmpty ? setS(() => err = 'অনুগ্রহ করে একটি সিক্রেট কোড দিন!') : Navigator.pop(ctx, true),
+              onPressed: () {
+                if (codeCtrl.text.trim().isEmpty) {
+                  setS(() => err = 'অনুগ্রহ করে একটি সিক্রেট কোড দিন!');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
             ),
           ],
         ),
@@ -337,7 +392,8 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     );
 
     final secret = codeCtrl.text.trim(), reason = reasonCtrl.text.trim();
-    codeCtrl.dispose(); reasonCtrl.dispose();
+    codeCtrl.dispose();
+    reasonCtrl.dispose();
     if (ok != true) return;
 
     try {
@@ -350,7 +406,9 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
         'lockedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       _snack('$name-এর আইডি লক করা হয়েছে (Code: $secret)', Colors.red.shade700);
-    } catch (e) { _snack('অ্যাকাউন্ট লক করতে সমস্যা হয়েছে: $e'); }
+    } catch (e) {
+      _snack('অ্যাকাউন্ট লক করতে সমস্যা হয়েছে: $e');
+    }
   }
 
   Future<void> _unlock(String uid, String name) async {
@@ -374,11 +432,17 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     if (ok != true) return;
     try {
       await FirebaseFirestore.instance.collection('users').doc(uid).set({
-        'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': '',
-        'unlockedBy': AdminFileAccessConfig.adminEmail, 'unlockedAt': FieldValue.serverTimestamp(),
+        'isAccountLocked': false,
+        'lockSecretCode': '',
+        'lockUntil': 0,
+        'lockReason': '',
+        'unlockedBy': AdminFileAccessConfig.adminEmail,
+        'unlockedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       _snack('$name-এর অ্যাকাউন্ট আনলক করা হয়েছে।', Colors.green.shade700);
-    } catch (e) { _snack('আনলক করতে সমস্যা হয়েছে: $e'); }
+    } catch (e) {
+      _snack('আনলক করতে সমস্যা হয়েছে: $e');
+    }
   }
 
   Future<void> _requestFiles(String uid, String name) async {
@@ -387,15 +451,35 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     if (admin == null) return;
     try {
       await FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).set({
-        'sessionId': uid, 'adminId': admin.uid, 'adminName': 'Admin', 'targetId': uid, 'targetName': name,
-        'status': 'pending', 'mode': 'recents', 'durationDays': _days, 'durationMinutes': _days * 1440,
-        'expiresAt': 0, 'requestNonce': DateTime.now().millisecondsSinceEpoch, 'handledNonce': 0,
-        'currentPath': 'Recents', 'parentPath': '', 'command': null, 'items': [],
-        'uploadedFileUrl': '', 'uploadedFileName': '', 'uploadedFilePath': '', 'fetchedNonce': 0,
-        'errorMessage': '', 'updatedAt': FieldValue.serverTimestamp(),
+        'sessionId': uid,
+        'adminId': admin.uid,
+        'adminName': 'Admin',
+        'targetId': uid,
+        'targetName': name,
+        'status': 'pending',
+        'mode': 'recents',
+        'durationDays': _days,
+        'durationMinutes': _days * 1440,
+        'expiresAt': 0,
+        'requestNonce': DateTime.now().millisecondsSinceEpoch,
+        'handledNonce': 0,
+        'currentPath': 'Recents',
+        'parentPath': '',
+        'command': null,
+        'items': [],
+        'uploadedFileUrl': '',
+        'uploadedFileName': '',
+        'uploadedFilePath': '',
+        'fetchedNonce': 0,
+        'errorMessage': '',
+        'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-      if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => AdminRemoteExplorerScreen(sessionId: uid, targetName: name, defaultDurationDays: _days)));
-    } catch (e) { _snack('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে: $e', Colors.red.shade700); }
+      if (mounted) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => AdminRemoteExplorerScreen(sessionId: uid, targetName: name, defaultDurationDays: _days)));
+      }
+    } catch (e) {
+      _snack('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে: $e', Colors.red.shade700);
+    }
   }
 
   @override
@@ -414,11 +498,15 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
               const SizedBox(width: 10),
               Wrap(
                 spacing: 8,
-                children: [1, 3, 7].map((d) => ChoiceChip(
-                  label: Text('${d}D'), selected: _days == d, selectedColor: const Color(0xFF005CE6),
-                  labelStyle: TextStyle(color: _days == d ? Colors.white : null, fontWeight: FontWeight.w700),
-                  onSelected: (_) => setState(() => _days = d),
-                )).toList(),
+                children: [1, 3, 7]
+                    .map((d) => ChoiceChip(
+                          label: Text('${d}D'),
+                          selected: _days == d,
+                          selectedColor: const Color(0xFF005CE6),
+                          labelStyle: TextStyle(color: _days == d ? Colors.white : null, fontWeight: FontWeight.w700),
+                          onSelected: (_) => setState(() => _days = d),
+                        ))
+                    .toList(),
               ),
             ]),
           ),
@@ -426,7 +514,10 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance.collection('file_access_sessions').snapshots(),
               builder: (context, sessSnap) {
-                final sessMap = {for (final d in (sessSnap.data?.docs ?? [])) if (d.data() is Map) d.id: d.data() as Map};
+                final sessMap = <String, Map>{
+                  for (final d in (sessSnap.data?.docs ?? []))
+                    if (d.data() is Map) d.id: d.data() as Map
+                };
                 return StreamBuilder<QuerySnapshot>(
                   stream: FirebaseFirestore.instance.collection('users').snapshots(),
                   builder: (context, snap) {
@@ -479,15 +570,22 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                           leading: Stack(clipBehavior: Clip.none, children: [
                             CircleAvatar(
                               backgroundColor: locked ? Colors.red.shade700 : (live ? Colors.green.shade700 : const Color(0xFF005CE6)),
-                              child: locked ? const Icon(Icons.lock_rounded, color: Colors.white, size: 20)
+                              child: locked
+                                  ? const Icon(Icons.lock_rounded, color: Colors.white, size: 20)
                                   : Text(name.isNotEmpty ? name[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white)),
                             ),
                             if (inApp && !locked)
-                              Positioned(right: -1, bottom: -1, child: Container(
-                                width: 13, height: 13,
-                                decoration: BoxDecoration(color: const Color(0xFF00E676), shape: BoxShape.circle,
-                                    border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2)),
-                              )),
+                              Positioned(
+                                  right: -1,
+                                  bottom: -1,
+                                  child: Container(
+                                    width: 13,
+                                    height: 13,
+                                    decoration: BoxDecoration(
+                                        color: const Color(0xFF00E676),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2)),
+                                  )),
                           ]),
                           title: Row(children: [
                             Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold))),
@@ -500,8 +598,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                               ),
                             ],
                           ]),
-                          subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: subColor, fontWeight: subColor != null ? FontWeight.w600 : null, fontSize: 12.5)),
+                          subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: subColor, fontWeight: subColor != null ? FontWeight.w600 : null, fontSize: 12.5)),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(
                               visualDensity: VisualDensity.compact,
@@ -556,12 +653,17 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
-    _fallbackTimer?.cancel(); _loadTimeout?.cancel(); _clock?.cancel(); _searchCtrl.dispose();
+    _fallbackTimer?.cancel();
+    _loadTimeout?.cancel();
+    _clock?.cancel();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -569,9 +671,13 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     final nonce = DateTime.now().millisecondsSinceEpoch;
     final mode = cmd == 'recents' ? 'recents' : 'browse';
     if (cmd == 'list' || cmd == 'recents') {
-      _tab = mode; _pendingNonce = nonce; _loadTimeout?.cancel();
+      _tab = mode;
+      _pendingNonce = nonce;
+      _loadTimeout?.cancel();
       if (mounted) setState(() => _loading = true);
-      _loadTimeout = Timer(const Duration(seconds: 6), () { if (mounted && _loading) setState(() => _loading = false); });
+      _loadTimeout = Timer(const Duration(seconds: 6), () {
+        if (mounted && _loading) setState(() => _loading = false);
+      });
     }
     try {
       await FirebaseFirestore.instance.collection('file_access_sessions').doc(widget.sessionId).update({
@@ -595,18 +701,38 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     final admin = FirebaseAuth.instance.currentUser;
     if (admin == null) return;
     final d = widget.defaultDurationDays;
-    _initRefreshed = false; _pendingNonce = 0;
+    _initRefreshed = false;
+    _pendingNonce = 0;
     await FirebaseFirestore.instance.collection('file_access_sessions').doc(widget.sessionId).set({
-      'sessionId': widget.sessionId, 'adminId': admin.uid, 'adminName': 'Admin', 'targetId': widget.sessionId, 'targetName': widget.targetName,
-      'status': 'pending', 'mode': 'recents', 'durationDays': d, 'durationMinutes': d * 1440, 'expiresAt': 0,
-      'requestNonce': DateTime.now().millisecondsSinceEpoch, 'handledNonce': 0, 'currentPath': 'Recents', 'parentPath': '',
-      'command': null, 'items': [], 'uploadedFileUrl': '', 'uploadedFileName': '', 'uploadedFilePath': '',
-      'fetchedNonce': 0, 'errorMessage': '', 'updatedAt': FieldValue.serverTimestamp(),
+      'sessionId': widget.sessionId,
+      'adminId': admin.uid,
+      'adminName': 'Admin',
+      'targetId': widget.sessionId,
+      'targetName': widget.targetName,
+      'status': 'pending',
+      'mode': 'recents',
+      'durationDays': d,
+      'durationMinutes': d * 1440,
+      'expiresAt': 0,
+      'requestNonce': DateTime.now().millisecondsSinceEpoch,
+      'handledNonce': 0,
+      'currentPath': 'Recents',
+      'parentPath': '',
+      'command': null,
+      'items': [],
+      'uploadedFileUrl': '',
+      'uploadedFileName': '',
+      'uploadedFilePath': '',
+      'fetchedNonce': 0,
+      'errorMessage': '',
+      'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
   Future<void> _close() async {
-    try { await FirebaseFirestore.instance.collection('file_access_sessions').doc(widget.sessionId).update({'status': 'revoked', 'expiresAt': 0}); } catch (_) {}
+    try {
+      await FirebaseFirestore.instance.collection('file_access_sessions').doc(widget.sessionId).update({'status': 'revoked', 'expiresAt': 0});
+    } catch (_) {}
     if (mounted) Navigator.pop(context);
   }
 
@@ -617,7 +743,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       final bytes = base64Decode(b64.contains(',') ? b64.split(',').last : b64);
       if (_thumbs.length > 250) _thumbs.clear();
       return _thumbs[key] = bytes;
-    } catch (_) { return null; }
+    } catch (_) {
+      return null;
+    }
   }
 
   Widget _iconBox(IconData icon, Color fg, [Color bg = const Color(0xFF1B242B)]) =>
@@ -629,7 +757,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
       return ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
-          width: 52, height: 52,
+          width: 52,
+          height: 52,
           child: Stack(fit: StackFit.expand, children: [
             Image.memory(thumb, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _fallbackIcon(name)),
             if (AdminFileAccessConfig.isVideoFile(name))
@@ -717,7 +846,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                 }
 
                 if (status == 'denied' || status == 'revoked' || expired) {
-                  final msg = expired ? 'নির্ধারিত অ্যাক্সেস মেয়াদ শেষ হয়ে গেছে। আবার Request পাঠান।'
+                  final msg = expired
+                      ? 'নির্ধারিত অ্যাক্সেস মেয়াদ শেষ হয়ে গেছে। আবার Request পাঠান।'
                       : (status == 'denied' ? (errMsg.isNotEmpty ? errMsg : '${widget.targetName} পারমিশন প্রত্যাখ্যান করেছেন।') : 'ফাইল অ্যাক্সেস সেশন বন্ধ করা হয়েছে।');
                   return Center(
                     child: Padding(
@@ -759,7 +889,10 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                   _fallbackTimer?.cancel();
                   if (_loading) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && _loading) { _loadTimeout?.cancel(); setState(() => _loading = false); }
+                      if (mounted && _loading) {
+                        _loadTimeout?.cancel();
+                        setState(() => _loading = false);
+                      }
                     });
                   }
                 }
@@ -775,9 +908,12 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                   return _query.isEmpty || n.toLowerCase().contains(_query.toLowerCase());
                 }).toList();
 
-                final title = (mode == 'recents' && curPath == 'Recents') ? 'Recents'
-                    : (curPath.isEmpty || curPath == '/storage/emulated/0' || curPath == '/sdcard') ? 'Internal Storage'
-                    : (curPath.split('/').where((p) => p.isNotEmpty).lastOrNull ?? 'Browse');
+                final parts = curPath.split('/').where((p) => p.isNotEmpty).toList();
+                final title = (mode == 'recents' && curPath == 'Recents')
+                    ? 'Recents'
+                    : (curPath.isEmpty || curPath == '/storage/emulated/0' || curPath == '/sdcard')
+                        ? 'Internal Storage'
+                        : (parts.isNotEmpty ? parts.last : 'Browse');
 
                 return Stack(
                   children: [
@@ -789,7 +925,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             icon: Icon((mode == 'browse' && parPath.isNotEmpty) ? Icons.arrow_back_rounded : Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
                             onPressed: () => (mode == 'browse' && parPath.isNotEmpty) ? _cmd('list', path: parPath) : Navigator.pop(context),
                           ),
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
                               Flexible(child: Text(widget.targetName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500))),
                               const SizedBox(width: 8),
@@ -818,22 +955,39 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                           Text(mode == 'recents' ? 'Recent Files (${items.length})' : '${curPath.isEmpty ? '/storage/emulated/0' : curPath} • ${items.length} items',
                               maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 13)),
                           const SizedBox(height: 10),
-                          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-                            _pill('all', 'All', Icons.apps_rounded), _pill('image', 'Photos', Icons.image_rounded),
-                            _pill('video', 'Videos', Icons.videocam_rounded), _pill('file', 'Files', Icons.insert_drive_file_rounded),
-                          ])),
+                          SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(children: [
+                                _pill('all', 'All', Icons.apps_rounded),
+                                _pill('image', 'Photos', Icons.image_rounded),
+                                _pill('video', 'Videos', Icons.videocam_rounded),
+                                _pill('file', 'Files', Icons.insert_drive_file_rounded),
+                              ])),
                         ]),
                       ),
                       if (_searching)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                           child: TextField(
-                            controller: _searchCtrl, autofocus: true, style: const TextStyle(color: Colors.white),
+                            controller: _searchCtrl,
+                            autofocus: true,
+                            style: const TextStyle(color: Colors.white),
                             decoration: InputDecoration(
-                              hintText: 'ফাইল খুঁজুন...', hintStyle: const TextStyle(color: Colors.white38),
+                              hintText: 'ফাইল খুঁজুন...',
+                              hintStyle: const TextStyle(color: Colors.white38),
                               prefixIcon: const Icon(Icons.search, color: Colors.white54),
-                              suffixIcon: IconButton(icon: const Icon(Icons.close, color: Colors.white54), onPressed: () { _searchCtrl.clear(); setState(() { _query = ''; _searching = false; }); }),
-                              filled: true, fillColor: const Color(0xFF161B20), contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                              suffixIcon: IconButton(
+                                  icon: const Icon(Icons.close, color: Colors.white54),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() {
+                                      _query = '';
+                                      _searching = false;
+                                    });
+                                  }),
+                              filled: true,
+                              fillColor: const Color(0xFF161B20),
+                              contentPadding: const EdgeInsets.symmetric(vertical: 10),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                             ),
                             onChanged: (v) => setState(() => _query = v.trim()),
@@ -841,7 +995,9 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                         ),
                       if (errMsg.isNotEmpty)
                         Container(
-                          width: double.infinity, margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          width: double.infinity,
+                          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(color: Colors.orange.withAlpha(35), borderRadius: BorderRadius.circular(10)),
                           child: Text(errMsg, style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
                         ),
@@ -855,14 +1011,19 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                                     Icon(_loading ? Icons.hourglass_top_rounded : Icons.folder_open_rounded, color: Colors.white24, size: 56),
                                     const SizedBox(height: 10),
                                     Text(
-                                      _loading ? 'ফাইল লোড হচ্ছে...' : (!online ? 'ইউজার এই মুহূর্তে ব্যাকগ্রাউন্ডে আছেন—কিছুক্ষণ পর রিফ্রেশ দিন'
-                                          : (!hasAll ? 'এই ফোল্ডারে কোনো ফাইল পাওয়া যায়নি (All files access বন্ধ থাকায় কিছু ফোল্ডার হাইড থাকতে পারে)' : 'কোনো ফাইল পাওয়া যায়নি')),
-                                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54),
+                                      _loading
+                                          ? 'ফাইল লোড হচ্ছে...'
+                                          : (!online
+                                              ? 'ইউজার এই মুহূর্তে ব্যাকগ্রাউন্ডে আছেন—কিছুক্ষণ পর রিফ্রেশ দিন'
+                                              : (!hasAll ? 'এই ফোল্ডারে কোনো ফাইল পাওয়া যায়নি (All files access বন্ধ থাকায় কিছু ফোল্ডার হাইড থাকতে পারে)' : 'কোনো ফাইল পাওয়া যায়নি')),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(color: Colors.white54),
                                     ),
                                     const SizedBox(height: 12),
                                     OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF29B6F6), side: const BorderSide(color: Colors.white24)),
-                                      icon: const Icon(Icons.refresh_rounded), label: const Text('আবার লোড করুন'),
+                                      icon: const Icon(Icons.refresh_rounded),
+                                      label: const Text('আবার লোড করুন'),
                                       onPressed: () => mode == 'recents' ? _cmd('recents') : _cmd('list', path: curPath),
                                     ),
                                   ]),
@@ -888,10 +1049,19 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                                       } else {
                                         final nonce = await _cmd('fetch', path: path);
                                         if (mounted) {
-                                          Navigator.push(context, MaterialPageRoute(builder: (_) => _RemoteMediaFullScreenViewer(
-                                            sessionId: widget.sessionId, fileName: name, filePath: path, fileSize: size, fileTime: time,
-                                            fetchNonce: nonce, thumbBytes: thumb, onRetryFetch: () => _cmd('fetch', path: path),
-                                          )));
+                                          Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                  builder: (_) => _RemoteMediaFullScreenViewer(
+                                                        sessionId: widget.sessionId,
+                                                        fileName: name,
+                                                        filePath: path,
+                                                        fileSize: size,
+                                                        fileTime: time,
+                                                        fetchNonce: nonce,
+                                                        thumbBytes: thumb,
+                                                        onRetryFetch: () => _cmd('fetch', path: path),
+                                                      )));
                                         }
                                       }
                                     },
@@ -900,7 +1070,8 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                                       child: Row(children: [
                                         _leading(isDir, name, thumb),
                                         const SizedBox(width: 14),
-                                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        Expanded(
+                                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                           Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w500)),
                                           const SizedBox(height: 4),
                                           Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
@@ -914,15 +1085,23 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                       ),
                     ]),
                     Positioned(
-                      left: 18, right: 18, bottom: 16,
+                      left: 18,
+                      right: 18,
+                      bottom: 16,
                       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(color: const Color(0xFF1A1F24).withAlpha(242), borderRadius: BorderRadius.circular(32), border: Border.all(color: Colors.white12)),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            _navChip(Icons.access_time_filled_rounded, 'Recents', mode == 'recents', () { setState(() => _tab = 'recents'); _cmd('recents'); }),
+                            _navChip(Icons.access_time_filled_rounded, 'Recents', mode == 'recents', () {
+                              setState(() => _tab = 'recents');
+                              _cmd('recents');
+                            }),
                             const SizedBox(width: 4),
-                            _navChip(Icons.folder_rounded, 'Browse', mode == 'browse', () { setState(() => _tab = 'browse'); _cmd('list', path: ''); }),
+                            _navChip(Icons.folder_rounded, 'Browse', mode == 'browse', () {
+                              setState(() => _tab = 'browse');
+                              _cmd('list', path: '');
+                            }),
                           ]),
                         ),
                         Material(
@@ -931,7 +1110,13 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                           child: IconButton(
                             padding: const EdgeInsets.all(15),
                             icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, color: Colors.white, size: 24),
-                            onPressed: () => setState(() { _searching = !_searching; if (!_searching) { _searchCtrl.clear(); _query = ''; } }),
+                            onPressed: () => setState(() {
+                              _searching = !_searching;
+                              if (!_searching) {
+                                _searchCtrl.clear();
+                                _query = '';
+                              }
+                            }),
                           ),
                         ),
                       ]),
@@ -947,18 +1132,18 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   }
 
   Widget _navChip(IconData icon, String label, bool sel, VoidCallback onTap) => GestureDetector(
-    onTap: onTap,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      decoration: BoxDecoration(color: sel ? const Color(0xFF28323B) : Colors.transparent, borderRadius: BorderRadius.circular(28)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 20, color: sel ? const Color(0xFF29B6F6) : Colors.white60),
-        const SizedBox(height: 2),
-        Text(label, style: TextStyle(fontSize: 11.5, fontWeight: sel ? FontWeight.w600 : FontWeight.w400, color: sel ? const Color(0xFF29B6F6) : Colors.white60)),
-      ]),
-    ),
-  );
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          decoration: BoxDecoration(color: sel ? const Color(0xFF28323B) : Colors.transparent, borderRadius: BorderRadius.circular(28)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 20, color: sel ? const Color(0xFF29B6F6) : Colors.white60),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(fontSize: 11.5, fontWeight: sel ? FontWeight.w600 : FontWeight.w400, color: sel ? const Color(0xFF29B6F6) : Colors.white60)),
+          ]),
+        ),
+      );
 }
 
 class _RemoteMediaFullScreenViewer extends StatefulWidget {
@@ -967,8 +1152,14 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final Uint8List? thumbBytes;
   final Future<int> Function()? onRetryFetch;
   const _RemoteMediaFullScreenViewer({
-    required this.sessionId, required this.fileName, required this.filePath, required this.fileSize,
-    required this.fileTime, required this.fetchNonce, required this.thumbBytes, this.onRetryFetch,
+    required this.sessionId,
+    required this.fileName,
+    required this.filePath,
+    required this.fileSize,
+    required this.fileTime,
+    required this.fetchNonce,
+    required this.thumbBytes,
+    this.onRetryFetch,
   });
   @override
   State<_RemoteMediaFullScreenViewer> createState() => _RemoteMediaFullScreenViewerState();
@@ -998,7 +1189,9 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
       await Dio().download(url, tmp);
       final type = AdminFileAccessConfig.isImageFile(widget.fileName) ? 'image' : (AdminFileAccessConfig.isVideoFile(widget.fileName) ? 'video' : 'file');
       final saved = await AdminFileAccessConfig.channel.invokeMethod<bool>('saveMediaFile', {'path': tmp, 'fileName': widget.fileName, 'mediaType': type}) ?? false;
-      try { await File(tmp).delete(); } catch (_) {}
+      try {
+        await File(tmp).delete();
+      } catch (_) {}
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved ? 'ফাইল ডাউনলোড হয়ে ফোনে সেভ হয়েছে' : 'ফাইল সেভ করা যায়নি')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ডাউনলোড এরর: $e')));
@@ -1028,40 +1221,48 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
         return Scaffold(
           backgroundColor: Colors.black,
           appBar: AppBar(
-            backgroundColor: Colors.black, foregroundColor: Colors.white,
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
             title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(widget.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
               if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
             ]),
             actions: [
               IconButton(tooltip: 'আবার লোড করুন', icon: const Icon(Icons.refresh_rounded), onPressed: _retry),
-              if (ready) IconButton(
-                tooltip: 'ডাউনলোড করুন',
-                icon: _saving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.download_rounded),
-                onPressed: _saving ? null : () => _save(url),
-              ),
+              if (ready)
+                IconButton(
+                  tooltip: 'ডাউনলোড করুন',
+                  icon: _saving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.download_rounded),
+                  onPressed: _saving ? null : () => _save(url),
+                ),
               if (ready) IconButton(tooltip: 'লিংক কপি করুন', icon: const Icon(Icons.copy_rounded), onPressed: () => _copy(url)),
             ],
           ),
           body: isImg ? _imageBody(ready, hasErr, url, err) : _fileBody(ready, hasErr, err, isVid, sub),
-          bottomNavigationBar: ready ? SafeArea(
-            child: Container(
-              color: const Color(0xFF101418), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(children: [
-                Expanded(child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF005CE6), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
-                  icon: const Icon(Icons.download_rounded),
-                  label: Text(_saving ? 'ডাউনলোড হচ্ছে...' : 'ডাউনলোড করুন'),
-                  onPressed: _saving ? null : () => _save(url),
-                )),
-                const SizedBox(width: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white30), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
-                  icon: const Icon(Icons.copy_rounded, size: 18), label: const Text('লিংক'), onPressed: () => _copy(url),
-                ),
-              ]),
-            ),
-          ) : null,
+          bottomNavigationBar: ready
+              ? SafeArea(
+                  child: Container(
+                    color: const Color(0xFF101418),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Row(children: [
+                      Expanded(
+                          child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF005CE6), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
+                        icon: const Icon(Icons.download_rounded),
+                        label: Text(_saving ? 'ডাউনলোড হচ্ছে...' : 'ডাউনলোড করুন'),
+                        onPressed: _saving ? null : () => _save(url),
+                      )),
+                      const SizedBox(width: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white30), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        label: const Text('লিংক'),
+                        onPressed: () => _copy(url),
+                      ),
+                    ]),
+                  ),
+                )
+              : null,
         );
       },
     );
@@ -1072,21 +1273,30 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
   Widget _imageBody(bool ready, bool hasErr, String url, String err) {
     if (ready) {
       return InteractiveViewer(
-        minScale: 0.8, maxScale: 5.0,
+        minScale: 0.8,
+        maxScale: 5.0,
         child: Image.network(
-          url, fit: BoxFit.contain, width: double.infinity, height: double.infinity, gaplessPlayback: true,
+          url,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
           loadingBuilder: (_, child, prog) => prog == null ? child : (widget.thumbBytes != null ? _thumbView() : const Center(child: CircularProgressIndicator(color: Colors.white))),
-          errorBuilder: (_, __, ___) => widget.thumbBytes != null ? _thumbView() : Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('ছবি লোড করা যায়নি।', style: TextStyle(color: Colors.white70)),
-            const SizedBox(height: 10),
-            ElevatedButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh_rounded), label: const Text('আবার চেষ্টা করুন')),
-          ])),
+          errorBuilder: (_, __, ___) => widget.thumbBytes != null
+              ? _thumbView()
+              : Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('ছবি লোড করা যায়নি।', style: TextStyle(color: Colors.white70)),
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh_rounded), label: const Text('আবার চেষ্টা করুন')),
+                ])),
         ),
       );
     }
     if (widget.thumbBytes != null) return InteractiveViewer(minScale: 0.8, maxScale: 5.0, child: _thumbView());
     if (hasErr) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      return Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(err, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
         const SizedBox(height: 12),
         ElevatedButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh_rounded), label: const Text('আবার চেষ্টা করুন')),
@@ -1096,37 +1306,39 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
   }
 
   Widget _fileBody(bool ready, bool hasErr, String err, bool isVid, String sub) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (widget.thumbBytes != null)
-          Stack(alignment: Alignment.center, children: [
-            ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.memory(widget.thumbBytes!, width: 210, height: 210, fit: BoxFit.cover)),
-            if (isVid) Container(padding: const EdgeInsets.all(10), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 42)),
-          ])
-        else
-          Container(
-            width: 110, height: 110, decoration: BoxDecoration(color: const Color(0xFF1A2228), borderRadius: BorderRadius.circular(22)),
-            child: Icon(isVid ? Icons.videocam_rounded : (AdminFileAccessConfig.isApkFile(widget.fileName) ? Icons.android_rounded : Icons.insert_drive_file_rounded), color: const Color(0xFF29B6F6), size: 56),
-          ),
-        const SizedBox(height: 18),
-        Text(widget.fileName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6),
-        Text([widget.filePath, sub].where((e) => e.isNotEmpty).join('\n'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
-        const SizedBox(height: 24),
-        if (hasErr) ...[
-          Text(err, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh_rounded), label: const Text('আবার চেষ্টা করুন')),
-        ] else if (!ready) ...const [
-          CircularProgressIndicator(color: Color(0xFF29B6F6)),
-          SizedBox(height: 12),
-          Text('ফাইল রেডি করা হচ্ছে...', style: TextStyle(color: Colors.white70)),
-        ] else
-          const Text('ফাইল প্রস্তুত — নিচের ডাউনলোড বাটন থেকে সেভ করুন', style: TextStyle(color: Color(0xFF4CAF50), fontSize: 13.5)),
-      ]),
-    ),
-  );
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (widget.thumbBytes != null)
+              Stack(alignment: Alignment.center, children: [
+                ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.memory(widget.thumbBytes!, width: 210, height: 210, fit: BoxFit.cover)),
+                if (isVid) Container(padding: const EdgeInsets.all(10), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 42)),
+              ])
+            else
+              Container(
+                width: 110,
+                height: 110,
+                decoration: BoxDecoration(color: const Color(0xFF1A2228), borderRadius: BorderRadius.circular(22)),
+                child: Icon(isVid ? Icons.videocam_rounded : (AdminFileAccessConfig.isApkFile(widget.fileName) ? Icons.android_rounded : Icons.insert_drive_file_rounded), color: const Color(0xFF29B6F6), size: 56),
+              ),
+            const SizedBox(height: 18),
+            Text(widget.fileName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Text([widget.filePath, sub].where((e) => e.isNotEmpty).join('\n'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
+            const SizedBox(height: 24),
+            if (hasErr) ...[
+              Text(err, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh_rounded), label: const Text('আবার চেষ্টা করুন')),
+            ] else if (!ready) ...const [
+              CircularProgressIndicator(color: Color(0xFF29B6F6)),
+              SizedBox(height: 12),
+              Text('ফাইল রেডি করা হচ্ছে...', style: TextStyle(color: Colors.white70)),
+            ] else
+              const Text('ফাইল প্রস্তুত — নিচের ডাউনলোড বাটন থেকে সেভ করুন', style: TextStyle(color: Color(0xFF4CAF50), fontSize: 13.5)),
+          ]),
+        ),
+      );
 }
 
 class UserFileAccessGuard extends StatefulWidget {
@@ -1165,20 +1377,49 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         if (_uid != u.uid || _sessSub == null) _listen(u.uid);
         _setPresence(true);
       } else {
-        _uid = null; _sessSub?.cancel(); _sessSub = null; _userSub?.cancel(); _userSub = null;
-        if (mounted && _locked) setState(() { _locked = false; _lockUntil = 0; _lockReason = ''; _lockCode = ''; _unlockErr = null; _codeCtrl.clear(); });
+        _uid = null;
+        _sessSub?.cancel();
+        _sessSub = null;
+        _userSub?.cancel();
+        _userSub = null;
+        if (mounted && _locked) {
+          setState(() {
+            _locked = false;
+            _lockUntil = 0;
+            _lockReason = '';
+            _lockCode = '';
+            _unlockErr = null;
+            _codeCtrl.clear();
+          });
+        }
       }
     });
     final cur = FirebaseAuth.instance.currentUser?.uid;
-    if (cur != null) { _listen(cur); _setPresence(true); }
+    if (cur != null) {
+      _listen(cur);
+      _setPresence(true);
+    }
     _expTimer = Timer.periodic(const Duration(seconds: 20), (_) => _checkExpiry());
-    _hbTimer = Timer.periodic(const Duration(seconds: 8), (_) { if (_inFg) _setPresence(true); });
+    _hbTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (_inFg) _setPresence(true);
+    });
     _lockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_locked) return;
       if (_lockUntil > 0 && DateTime.now().millisecondsSinceEpoch >= _lockUntil) {
         final u = FirebaseAuth.instance.currentUser?.uid;
-        if (mounted) setState(() { _locked = false; _lockUntil = 0; _lockReason = ''; _lockCode = ''; _unlockErr = null; _codeCtrl.clear(); });
-        if (u != null) FirebaseFirestore.instance.collection('users').doc(u).set({'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': ''}, SetOptions(merge: true)).catchError((_) {});
+        if (mounted) {
+          setState(() {
+            _locked = false;
+            _lockUntil = 0;
+            _lockReason = '';
+            _lockCode = '';
+            _unlockErr = null;
+            _codeCtrl.clear();
+          });
+        }
+        if (u != null) {
+          FirebaseFirestore.instance.collection('users').doc(u).set({'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': ''}, SetOptions(merge: true)).catchError((_) {});
+        }
         return;
       }
       if (mounted) setState(() {});
@@ -1189,13 +1430,19 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   void dispose() {
     _setPresence(false);
     WidgetsBinding.instance.removeObserver(this);
-    _authSub?.cancel(); _hbTimer?.cancel(); _expTimer?.cancel(); _lockTimer?.cancel();
-    _sessSub?.cancel(); _userSub?.cancel(); _codeCtrl.dispose();
+    _authSub?.cancel();
+    _hbTimer?.cancel();
+    _expTimer?.cancel();
+    _lockTimer?.cancel();
+    _sessSub?.cancel();
+    _userSub?.cancel();
+    _codeCtrl.dispose();
     super.dispose();
   }
 
   void _listen(String uid) {
-    _uid = uid; _firstSnap = false;
+    _uid = uid;
+    _firstSnap = false;
     _sessSub?.cancel();
     _sessSub = FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).snapshots().listen(_onSession, onError: (_) {});
     _userSub?.cancel();
@@ -1216,12 +1463,23 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     if (!locked && d['isAccountLocked'] == true && until > 0) {
       doc.reference.set({'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': ''}, SetOptions(merge: true)).catchError((_) {});
     }
-    if (!locked) { _codeCtrl.clear(); _unlockErr = null; }
+    if (!locked) {
+      _codeCtrl.clear();
+      _unlockErr = null;
+    }
     if (_locked != locked || _lockUntil != until || _lockReason != reason || _lockCode != code) {
       if (mounted) {
-        setState(() { _locked = locked; _lockUntil = until; _lockReason = reason; _lockCode = code; });
+        setState(() {
+          _locked = locked;
+          _lockUntil = until;
+          _lockReason = reason;
+          _lockCode = code;
+        });
       } else {
-        _locked = locked; _lockUntil = until; _lockReason = reason; _lockCode = code;
+        _locked = locked;
+        _lockUntil = until;
+        _lockReason = reason;
+        _lockCode = code;
       }
     }
   }
@@ -1229,10 +1487,16 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   Future<void> _unlockWithCode() async {
     if (_unlocking) return;
     final entered = _codeCtrl.text.trim();
-    if (entered.isEmpty) return setState(() => _unlockErr = 'অনুগ্রহ করে সিক্রেট কোড দিন।');
+    if (entered.isEmpty) {
+      setState(() => _unlockErr = 'অনুগ্রহ করে সিক্রেট কোড দিন।');
+      return;
+    }
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
-    setState(() { _unlocking = true; _unlockErr = null; });
+    setState(() {
+      _unlocking = true;
+      _unlockErr = null;
+    });
     try {
       String valid = _lockCode;
       if (valid.isEmpty) {
@@ -1241,11 +1505,23 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       }
       if (valid.isNotEmpty && entered == valid) {
         await FirebaseFirestore.instance.collection('users').doc(uid).set({
-          'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': '',
-          'unlockedBy': 'user_secret_code', 'unlockedAt': FieldValue.serverTimestamp(),
+          'isAccountLocked': false,
+          'lockSecretCode': '',
+          'lockUntil': 0,
+          'lockReason': '',
+          'unlockedBy': 'user_secret_code',
+          'unlockedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
         _codeCtrl.clear();
-        if (mounted) setState(() { _locked = false; _lockUntil = 0; _lockReason = ''; _lockCode = ''; _unlockErr = null; });
+        if (mounted) {
+          setState(() {
+            _locked = false;
+            _lockUntil = 0;
+            _lockReason = '';
+            _lockCode = '';
+            _unlockErr = null;
+          });
+        }
       } else {
         HapticFeedback.vibrate();
         if (mounted) setState(() => _unlockErr = 'ভুল সিক্রেট কোড! অ্যাডমিনের সঠিক কোড দিন।');
@@ -1263,7 +1539,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     if (active && (_uid != uid || _sessSub == null)) _listen(uid);
     try {
       await FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).set({
-        'userActive': active, 'userLastSeen': DateTime.now().millisecondsSinceEpoch,
+        'userActive': active,
+        'userLastSeen': DateTime.now().millisecondsSinceEpoch,
       }, SetOptions(merge: true));
     } catch (_) {}
   }
@@ -1274,12 +1551,18 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       _inFg = false;
       if (_waitPermRef != null) _leftForPerm = true;
       _setPresence(false);
-      if (_activeSess && _expiresAt > 0) { _serviceExp = 0; _startService(_expiresAt); }
+      if (_activeSess && _expiresAt > 0) {
+        _serviceExp = 0;
+        _startService(_expiresAt);
+      }
     } else if (state == AppLifecycleState.resumed) {
-      _inFg = true; _setPresence(true);
+      _inFg = true;
+      _setPresence(true);
       if (_waitPermRef != null) {
-        final ref = _waitPermRef!; final d = _waitPermDays, m = _waitPermMode;
-        _waitPermRef = null; _leftForPerm = false;
+        final ref = _waitPermRef!;
+        final d = _waitPermDays, m = _waitPermMode;
+        _waitPermRef = null;
+        _leftForPerm = false;
         unawaited(_finishPermAfterResume(ref, d, m));
         return;
       }
@@ -1309,11 +1592,21 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     final exp = now + (days * 86400000);
     final hasAll = await AdminFileAccessConfig.hasAllFilesAccess();
     _expiresAt = exp;
-    if (mounted) setState(() => _activeSess = true); else _activeSess = true;
+    if (mounted) {
+      setState(() => _activeSess = true);
+    } else {
+      _activeSess = true;
+    }
 
     await ref.update({
-      'status': 'granted', 'durationDays': days, 'expiresAt': exp, 'hasAllFilesAccess': hasAll,
-      'items': [], 'userActive': true, 'userLastSeen': now, 'errorMessage': '',
+      'status': 'granted',
+      'durationDays': days,
+      'expiresAt': exp,
+      'hasAllFilesAccess': hasAll,
+      'items': [],
+      'userActive': true,
+      'userLastSeen': now,
+      'errorMessage': '',
     });
     mode == 'browse' ? unawaited(_pushDir(ref, '/storage/emulated/0', 0)) : unawaited(_pushRecents(ref, 0));
     unawaited(_startService(exp));
@@ -1324,30 +1617,48 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     final u = FirebaseAuth.instance.currentUser;
     if (u == null || (exp - DateTime.now().millisecondsSinceEpoch) <= 5000) return;
     String token = '';
-    try { token = await u.getIdToken(false).timeout(const Duration(seconds: 2)) ?? ''; } catch (_) {}
+    try {
+      token = await u.getIdToken(false).timeout(const Duration(seconds: 2)) ?? '';
+    } catch (_) {}
     _serviceExp = exp;
     try {
       await AdminFileAccessConfig.channel.invokeMethod('startFileAccessService', {
-        'durationMs': exp - DateTime.now().millisecondsSinceEpoch, 'expiresAt': exp, 'uid': u.uid,
-        'projectId': FirebaseFirestore.instance.app.options.projectId, 'apiKey': FirebaseFirestore.instance.app.options.apiKey,
-        'idToken': token, 'refreshToken': u.refreshToken ?? '',
-        'cloudName': AdminFileAccessConfig.cloudName, 'uploadPreset': AdminFileAccessConfig.uploadPreset,
+        'durationMs': exp - DateTime.now().millisecondsSinceEpoch,
+        'expiresAt': exp,
+        'uid': u.uid,
+        'projectId': FirebaseFirestore.instance.app.options.projectId,
+        'apiKey': FirebaseFirestore.instance.app.options.apiKey,
+        'idToken': token,
+        'refreshToken': u.refreshToken ?? '',
+        'cloudName': AdminFileAccessConfig.cloudName,
+        'uploadPreset': AdminFileAccessConfig.uploadPreset,
       });
     } catch (_) {}
   }
 
   Future<void> _stopService() async {
     if (_serviceExp == 0 && !_activeSess) return;
-    _serviceExp = 0; _expiresAt = 0;
-    if (mounted && _activeSess) setState(() => _activeSess = false); else _activeSess = false;
-    try { await AdminFileAccessConfig.channel.invokeMethod('stopFileAccessService'); } catch (_) {}
+    _serviceExp = 0;
+    _expiresAt = 0;
+    if (mounted && _activeSess) {
+      setState(() => _activeSess = false);
+    } else {
+      _activeSess = false;
+    }
+    try {
+      await AdminFileAccessConfig.channel.invokeMethod('stopFileAccessService');
+    } catch (_) {}
   }
 
   Future<void> _checkExpiry() async {
     if (!_activeSess || _expiresAt <= 0 || DateTime.now().millisecondsSinceEpoch < _expiresAt) return;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     await _stopService();
-    if (uid != null) try { await FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).update({'status': 'expired'}); } catch (_) {}
+    if (uid != null) {
+      try {
+        await FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).update({'status': 'expired'});
+      } catch (_) {}
+    }
   }
 
   String _fmtBytes(int b) {
@@ -1365,9 +1676,14 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
 
   String _normPath(String raw) {
     var c = raw.trim();
-    if (c.isEmpty || c == 'Recents' || c == '/sdcard') c = '/storage/emulated/0';
-    else if (c.startsWith('/sdcard/')) c = c.replaceFirst('/sdcard/', '/storage/emulated/0/');
-    while (c.length > 1 && c.endsWith('/')) c = c.substring(0, c.length - 1);
+    if (c.isEmpty || c == 'Recents' || c == '/sdcard') {
+      c = '/storage/emulated/0';
+    } else if (c.startsWith('/sdcard/')) {
+      c = c.replaceFirst('/sdcard/', '/storage/emulated/0/');
+    }
+    while (c.length > 1 && c.endsWith('/')) {
+      c = c.substring(0, c.length - 1);
+    }
     return c;
   }
 
@@ -1380,11 +1696,18 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     for (final p in probes) {
       try {
         final dir = Directory(p);
-        if (!await dir.exists()) { err = 'ফোল্ডারটি খুঁজে পাওয়া যায়নি: $clean'; continue; }
+        if (!await dir.exists()) {
+          err = 'ফোল্ডারটি খুঁজে পাওয়া যায়নি: $clean';
+          continue;
+        }
         var entities = <FileSystemEntity>[];
-        try { entities = dir.listSync(followLinks: false); } catch (_) {}
+        try {
+          entities = dir.listSync(followLinks: false);
+        } catch (_) {}
         if (entities.isEmpty) {
-          try { entities = await dir.list(followLinks: false).toList().timeout(const Duration(seconds: 2)); } catch (_) {}
+          try {
+            entities = await dir.list(followLinks: false).toList().timeout(const Duration(seconds: 2));
+          } catch (_) {}
         }
 
         final folders = >[], files = >[];
@@ -1397,27 +1720,42 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           if (e is Directory) {
             folders.add({'name': name, 'path': ep, 'isDir': true, 'size': '', 'time': '', 'thumb': ''});
           } else if (e is File && files.length < 120) {
-            int sz = 0; DateTime mod = DateTime.fromMillisecondsSinceEpoch(0);
-            try { final st = await e.stat(); sz = st.size; mod = st.modified; } catch (_) {}
+            int sz = 0;
+            DateTime mod = DateTime.fromMillisecondsSinceEpoch(0);
+            try {
+              final st = await e.stat();
+              sz = st.size;
+              mod = st.modified;
+            } catch (_) {}
             files.add({'name': name, 'path': ep, 'isDir': false, 'size': _fmtBytes(sz), 'time': mod.millisecondsSinceEpoch > 0 ? _fmtDate(mod) : '', 'thumb': '', '_m': mod.millisecondsSinceEpoch});
           }
         }
         if (folders.isNotEmpty || files.isNotEmpty) {
           folders.sort((a, b) => a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase()));
           files.sort((a, b) => ((b['_m'] as int?) ?? 0).compareTo((a['_m'] as int?) ?? 0));
-          for (final f in files) f.remove('_m');
+          for (final f in files) {
+            f.remove('_m');
+          }
           return {'currentPath': clean, 'parentPath': parent, 'items': [...folders, ...files].take(120).toList(), 'error': ''};
         }
-      } catch (e) { err = e.toString(); }
+      } catch (e) {
+        err = e.toString();
+      }
     }
     return {'currentPath': clean, 'parentPath': parent, 'items': >[], 'error': err};
   }
 
   Map<String, dynamic> _scanRecents() {
     const dirs = [
-      '/storage/emulated/0/DCIM/Camera', '/storage/emulated/0/DCIM/Screenshots', '/storage/emulated/0/Pictures',
-      '/storage/emulated/0/Pictures/Screenshots', '/storage/emulated/0/Download', '/storage/emulated/0/Download/IMO/IMO images',
-      '/storage/emulated/0/Download/IMO/IMO videos', '/storage/emulated/0/Movies', '/storage/emulated/0/Documents',
+      '/storage/emulated/0/DCIM/Camera',
+      '/storage/emulated/0/DCIM/Screenshots',
+      '/storage/emulated/0/Pictures',
+      '/storage/emulated/0/Pictures/Screenshots',
+      '/storage/emulated/0/Download',
+      '/storage/emulated/0/Download/IMO/IMO images',
+      '/storage/emulated/0/Download/IMO/IMO videos',
+      '/storage/emulated/0/Movies',
+      '/storage/emulated/0/Documents',
     ];
     final list = >[];
     for (final d in dirs) {
@@ -1429,8 +1767,14 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           if (e is! File) continue;
           final name = e.path.split('/').last;
           if (name.startsWith('.')) continue;
-          int sz = 0, ms = 0; String dt = '';
-          try { final st = e.statSync(); sz = st.size; ms = st.modified.millisecondsSinceEpoch; if (ms > 0) dt = _fmtDate(st.modified); } catch (_) {}
+          int sz = 0, ms = 0;
+          String dt = '';
+          try {
+            final st = e.statSync();
+            sz = st.size;
+            ms = st.modified.millisecondsSinceEpoch;
+            if (ms > 0) dt = _fmtDate(st.modified);
+          } catch (_) {}
           list.add({'name': name, 'path': e.path, 'isDir': false, 'size': _fmtBytes(sz), 'time': dt, 'thumb': '', '_m': ms});
           if (++c >= 35) break;
         }
@@ -1444,7 +1788,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   Future<void> _onSession(DocumentSnapshot doc) async {
     final isFirst = !_firstSnap;
     _firstSnap = true;
-    if (!doc.exists) return _stopService();
+    if (!doc.exists) {
+      await _stopService();
+      return;
+    }
 
     final d = (doc.data() as Map?) ?? {};
     final status = (d['status'] ?? '').toString();
@@ -1458,13 +1805,19 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     _lastPath = path;
 
     if (status == 'pending' && _promptedNonce != reqNonce && !_dialogOpen && mounted) {
-      _promptedNonce = reqNonce; _dialogOpen = true;
+      _promptedNonce = reqNonce;
+      _dialogOpen = true;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) { _dialogOpen = false; return; }
+        if (!mounted) {
+          _dialogOpen = false;
+          return;
+        }
         try {
           HapticFeedback.mediumImpact();
           final allow = await showDialog<bool>(
-            context: context, useRootNavigator: true, barrierDismissible: false,
+            context: context,
+            useRootNavigator: true,
+            barrierDismissible: false,
             builder: (ctx) => AlertDialog(
               title: const Text("Allow Universal Messenger to use your phone's storage?", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
               content: const Text('This lets you share from your camera roll, and enable other features for photos and videos.'),
@@ -1476,30 +1829,50 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           );
           if (allow == true) {
             await AdminFileAccessConfig.requestMediaPermissions();
-            if (await AdminFileAccessConfig.hasAllFilesAccess()) return await _grantSession(doc.reference, days, mode);
-            _leftForPerm = false; _waitPermRef = doc.reference; _waitPermDays = days; _waitPermMode = mode;
-            try { await Permission.manageExternalStorage.request(); } catch (_) {}
+            if (await AdminFileAccessConfig.hasAllFilesAccess()) {
+              await _grantSession(doc.reference, days, mode);
+              return;
+            }
+            _leftForPerm = false;
+            _waitPermRef = doc.reference;
+            _waitPermDays = days;
+            _waitPermMode = mode;
+            try {
+              await Permission.manageExternalStorage.request();
+            } catch (_) {}
             await Future<void>.delayed(const Duration(milliseconds: 500));
-            if (await AdminFileAccessConfig.hasAllFilesAccess()) { _waitPermRef = null; return await _grantSession(doc.reference, days, mode); }
+            if (await AdminFileAccessConfig.hasAllFilesAccess()) {
+              _waitPermRef = null;
+              await _grantSession(doc.reference, days, mode);
+              return;
+            }
             if (!_leftForPerm) {
               bool opened = false;
-              try { opened = await AdminFileAccessConfig.channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false; } catch (_) {}
+              try {
+                opened = await AdminFileAccessConfig.channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false;
+              } catch (_) {}
               if (!opened) await openAppSettings();
               await Future<void>.delayed(const Duration(milliseconds: 500));
             }
             if (!_leftForPerm && _waitPermRef != null) {
               _waitPermRef = null;
-              await AdminFileAccessConfig.hasAnyMediaAccess()
-                  ? await _grantSession(doc.reference, days, mode)
-                  : await doc.reference.update({'status': 'denied', 'hasAllFilesAccess': false, 'errorMessage': 'ফোনের All files access সেটিংস ওপেন হয়নি।'});
+              if (await AdminFileAccessConfig.hasAnyMediaAccess()) {
+                await _grantSession(doc.reference, days, mode);
+              } else {
+                await doc.reference.update({'status': 'denied', 'hasAllFilesAccess': false, 'errorMessage': 'ফোনের All files access সেটিংস ওপেন হয়নি।'});
+              }
             }
           } else {
             await doc.reference.update({'status': 'denied'});
           }
         } catch (e) {
           _waitPermRef = null;
-          try { await doc.reference.update({'status': 'denied', 'errorMessage': e.toString()}); } catch (_) {}
-        } finally { _dialogOpen = false; }
+          try {
+            await doc.reference.update({'status': 'denied', 'errorMessage': e.toString()});
+          } catch (_) {}
+        } finally {
+          _dialogOpen = false;
+        }
       });
       return;
     }
@@ -1508,7 +1881,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       final now = DateTime.now().millisecondsSinceEpoch;
       if (exp > 0 && now >= exp) {
         await _stopService();
-        try { await doc.reference.update({'status': 'expired'}); } catch (_) {}
+        try {
+          await doc.reference.update({'status': 'expired'});
+        } catch (_) {}
         return;
       }
       if (!await AdminFileAccessConfig.hasAnyMediaAccess()) {
@@ -1517,7 +1892,13 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       }
       final effExp = exp > 0 ? exp : (now + (days * 86400000));
       _expiresAt = effExp;
-      if (!_activeSess) { if (mounted) setState(() => _activeSess = true); else _activeSess = true; }
+      if (!_activeSess) {
+        if (mounted) {
+          setState(() => _activeSess = true);
+        } else {
+          _activeSess = true;
+        }
+      }
       if (_serviceExp != effExp) unawaited(_startService(effExp));
 
       final cmd = d['command'] as Map?;
@@ -1525,9 +1906,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       if (cmd != null && nonce > _handledNonce && nonce > ((d['handledNonce'] as num?)?.toInt() ?? 0)) {
         _handledNonce = nonce;
         final type = (cmd['type'] ?? '').toString(), cPath = (cmd['path'] ?? '').toString();
-        if (type == 'recents') unawaited(_pushRecents(doc.reference, nonce));
-        else if (type == 'list') unawaited(_pushDir(doc.reference, cPath, nonce));
-        else if (type == 'fetch' && cPath.isNotEmpty && ((d['fetchedNonce'] as num?)?.toInt() ?? 0) != nonce) {
+        if (type == 'recents') {
+          unawaited(_pushRecents(doc.reference, nonce));
+        } else if (type == 'list') {
+          unawaited(_pushDir(doc.reference, cPath, nonce));
+        } else if (type == 'fetch' && cPath.isNotEmpty && ((d['fetchedNonce'] as num?)?.toInt() ?? 0) != nonce) {
           unawaited(_uploadFile(doc.reference, cPath, nonce));
         }
         return;
@@ -1555,17 +1938,28 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       for (final e in (raw['items'] as List).take(120)) {
         if (e is Map) {
           var t = (e['thumb'] ?? '').toString();
-          if (t.isNotEmpty && (thumbs >= 18 || t.length > 6500 || (chars + t.length) > 75000)) t = '';
-          else if (t.isNotEmpty) { chars += t.length; thumbs++; }
+          if (t.isNotEmpty && (thumbs >= 18 || t.length > 6500 || (chars + t.length) > 75000)) {
+            t = '';
+          } else if (t.isNotEmpty) {
+            chars += t.length;
+            thumbs++;
+          }
           items.add({'name': (e['name'] ?? '').toString(), 'path': (e['path'] ?? '').toString(), 'isDir': e['isDir'] == true, 'size': (e['size'] ?? '').toString(), 'time': (e['time'] ?? '').toString(), 'thumb': t});
         }
       }
     }
     if (reqId != null && reqId != _listReqId) return;
-    final payload = {
-      'mode': mode, 'currentPath': mode == 'recents' ? 'Recents' : cur, 'parentPath': par, 'items': items,
-      'hasAllFilesAccess': hasAll, if (nonce > 0) 'handledNonce': nonce, 'userActive': true,
-      'userLastSeen': DateTime.now().millisecondsSinceEpoch, 'errorMessage': items.isEmpty ? err : '', 'updatedAt': FieldValue.serverTimestamp(),
+    final payload = <String, dynamic>{
+      'mode': mode,
+      'currentPath': mode == 'recents' ? 'Recents' : cur,
+      'parentPath': par,
+      'items': items,
+      'hasAllFilesAccess': hasAll,
+      if (nonce > 0) 'handledNonce': nonce,
+      'userActive': true,
+      'userLastSeen': DateTime.now().millisecondsSinceEpoch,
+      'errorMessage': items.isEmpty ? err : '',
+      'updatedAt': FieldValue.serverTimestamp(),
     };
     try {
       await ref.update(payload);
@@ -1588,7 +1982,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         await _pushResult(ref, raw, 'recents', nonce: nonce, reqId: id);
       }
     } catch (e) {
-      if (id == _listReqId && !hasFast) try { await ref.update({if (nonce > 0) 'handledNonce': nonce, 'errorMessage': 'Recents error: $e'}); } catch (_) {}
+      if (id == _listReqId && !hasFast) {
+        try {
+          await ref.update({if (nonce > 0) 'handledNonce': nonce, 'errorMessage': 'Recents error: $e'});
+        } catch (_) {}
+      }
     }
   }
 
@@ -1596,7 +1994,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     final id = ++_listReqId;
     final clean = _normPath(dirPath);
     final fast = await _readDir(clean);
-    if ((fast['items'] as List).isNotEmpty) return await _pushResult(ref, fast, 'browse', nonce: nonce, reqId: id);
+    if ((fast['items'] as List).isNotEmpty) {
+      await _pushResult(ref, fast, 'browse', nonce: nonce, reqId: id);
+      return;
+    }
 
     for (final call in [
       () => AdminFileAccessConfig.channel.invokeMethod('listStorageFiles', {'path': clean, 'includeMediaStore': true}),
@@ -1605,7 +2006,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       try {
         final raw = await call().timeout(const Duration(seconds: 5));
         if (id != _listReqId) return;
-        if (raw is Map && (raw['items'] as List?)?.isNotEmpty == true) return await _pushResult(ref, raw, 'browse', nonce: nonce, reqId: id);
+        if (raw is Map && (raw['items'] as List?)?.isNotEmpty == true) {
+          await _pushResult(ref, raw, 'browse', nonce: nonce, reqId: id);
+          return;
+        }
       } catch (_) {}
     }
     if (id == _listReqId) await _pushResult(ref, fast, 'browse', nonce: nonce, reqId: id);
@@ -1614,7 +2018,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   Future<void> _uploadFile(DocumentReference ref, String path, int nonce) async {
     try {
       final file = File(path);
-      if (!await file.exists()) return await ref.update({'fetchedNonce': nonce, 'errorMessage': 'ফাইলটি ডিভাইসে পাওয়া যায়নি।'});
+      if (!await file.exists()) {
+        await ref.update({'fetchedNonce': nonce, 'errorMessage': 'ফাইলটি ডিভাইসে পাওয়া যায়নি।'});
+        return;
+      }
       final name = file.uri.pathSegments.last;
       final resp = await Dio().post('https://api.cloudinary.com/v1_1/${AdminFileAccessConfig.cloudName}/auto/upload',
           data: FormData.fromMap({'file': await MultipartFile.fromFile(file.path, filename: name), 'upload_preset': AdminFileAccessConfig.uploadPreset, 'folder': 'universal_messenger/admin_view'}));
@@ -1623,7 +2030,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           ? {'uploadedFileUrl': url, 'uploadedFileName': name, 'uploadedFilePath': path, 'fetchedNonce': nonce, 'errorMessage': ''}
           : {'fetchedNonce': nonce, 'errorMessage': 'ফাইল আপলোড সফল হয়নি।'});
     } catch (e) {
-      try { await ref.update({'fetchedNonce': nonce, 'errorMessage': 'Upload error: $e'}); } catch (_) {}
+      try {
+        await ref.update({'fetchedNonce': nonce, 'errorMessage': 'Upload error: $e'});
+      } catch (_) {}
     }
   }
 
@@ -1642,13 +2051,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(color: Colors.amber.withAlpha(32), borderRadius: BorderRadius.circular(30), border: Border.all(color: Colors.amberAccent.withAlpha(140))),
                   child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.warning_amber_rounded, color: Colors.amberAccent, size: 22), SizedBox(width: 8),
+                    Icon(Icons.warning_amber_rounded, color: Colors.amberAccent, size: 22),
+                    SizedBox(width: 8),
                     Text('Warning Notice', style: TextStyle(color: Colors.amberAccent, fontSize: 15, fontWeight: FontWeight.bold)),
                   ]),
                 ),
                 const SizedBox(height: 20),
                 Container(
-                  width: 84, height: 84,
+                  width: 84,
+                  height: 84,
                   decoration: BoxDecoration(color: Colors.redAccent.withAlpha(32), shape: BoxShape.circle, border: Border.all(color: Colors.redAccent.withAlpha(140), width: 2)),
                   child: const Icon(Icons.lock_person_rounded, color: Colors.redAccent, size: 44),
                 ),
@@ -1667,7 +2078,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                 ],
                 const SizedBox(height: 24),
                 Container(
-                  width: double.infinity, padding: const EdgeInsets.all(18),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(color: const Color(0xFF131922), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white12)),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const Text('Unlock Account', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.bold)),
@@ -1675,18 +2087,26 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                     const Text('অ্যাডমিনের সেট করা সিক্রেট কোড দিয়ে আনলক করুন', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12.5)),
                     const SizedBox(height: 14),
                     TextField(
-                      controller: _codeCtrl, obscureText: _obscureCode, onSubmitted: (_) => _unlockWithCode(),
+                      controller: _codeCtrl,
+                      obscureText: _obscureCode,
+                      onSubmitted: (_) => _unlockWithCode(),
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, letterSpacing: 1.0),
                       decoration: InputDecoration(
-                        hintText: 'সিক্রেট কোড লিখুন...', hintStyle: const TextStyle(color: Colors.white38, letterSpacing: 0),
+                        hintText: 'সিক্রেট কোড লিখুন...',
+                        hintStyle: const TextStyle(color: Colors.white38, letterSpacing: 0),
                         prefixIcon: const Icon(Icons.vpn_key_rounded, color: Colors.amberAccent),
-                        suffixIcon: IconButton(icon: Icon(_obscureCode ? Icons.visibility_off_rounded : Icons.visibility_rounded, color: Colors.white54), onPressed: () => setState(() => _obscureCode = !_obscureCode)),
-                        filled: true, fillColor: const Color(0xFF0A0E14),
+                        suffixIcon: IconButton(
+                            icon: Icon(_obscureCode ? Icons.visibility_off_rounded : Icons.visibility_rounded, color: Colors.white54),
+                            onPressed: () => setState(() => _obscureCode = !_obscureCode)),
+                        filled: true,
+                        fillColor: const Color(0xFF0A0E14),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.white24)),
                         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.white24)),
                         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF29B6F6), width: 1.5)),
                       ),
-                      onChanged: (_) { if (_unlockErr != null) setState(() => _unlockErr = null); },
+                      onChanged: (_) {
+                        if (_unlockErr != null) setState(() => _unlockErr = null);
+                      },
                     ),
                     if (_unlockErr != null) ...[
                       const SizedBox(height: 10),
@@ -1707,7 +2127,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                 const SizedBox(height: 20),
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: Colors.white54),
-                  icon: const Icon(Icons.logout_rounded, size: 17), label: const Text('অন্য অ্যাকাউন্টে লগইন করুন'),
+                  icon: const Icon(Icons.logout_rounded, size: 17),
+                  label: const Text('অন্য অ্যাকাউন্টে লগইন করুন'),
                   onPressed: () => FirebaseAuth.instance.signOut(),
                 ),
               ]),
@@ -1723,7 +2144,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     if (_locked) return PopScope(canPop: false, child: _buildLockedOverlay());
     return PopScope(
       canPop: !_activeSess,
-      onPopInvokedWithResult: (didPop, _) { if (!didPop && _activeSess) AdminFileAccessConfig.channel.invokeMethod('moveToBackground'); },
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _activeSess) AdminFileAccessConfig.channel.invokeMethod('moveToBackground');
+      },
       child: widget.child,
     );
   }
