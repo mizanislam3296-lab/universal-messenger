@@ -65,7 +65,7 @@ class AdminFileAccessConfig {
     if (openSettingsIfDenied) {
       bool opened = false;
       try {
-        opened = await channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false;
+        opened = (await channel.invokeMethod('openAllFilesAccessSettings')) == true;
       } catch (_) {}
       if (!opened) await openAppSettings();
     }
@@ -84,7 +84,7 @@ class AdminFileAccessConfig {
     } catch (_) {}
   }
 
-  static bool _hasExt(String f, List<String> exts) => exts.any((e) => f.toLowerCase().endsWith(e));
+  static bool _hasExt(String f, List exts) => exts.any((e) => f.toLowerCase().endsWith(e.toString()));
   static bool isImageFile(String f) => _hasExt(f, ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.heic']);
   static bool isVideoFile(String f) => _hasExt(f, ['.mp4', '.mkv', '.mov', '.3gp', '.webm', '.avi']);
   static bool isAudioFile(String f) => _hasExt(f, ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus']);
@@ -131,7 +131,7 @@ class SecretHoldTrigger extends StatefulWidget {
   final Duration holdDuration;
   const SecretHoldTrigger({super.key, required this.child, this.holdDuration = const Duration(seconds: 3)});
   @override
-  State<SecretHoldTrigger> createState() => _SecretHoldTriggerState();
+  State createState() => _SecretHoldTriggerState();
 }
 
 class _SecretHoldTriggerState extends State<SecretHoldTrigger> {
@@ -169,7 +169,7 @@ class _SecretHoldTriggerState extends State<SecretHoldTrigger> {
 class AdminLoginScreen extends StatefulWidget {
   const AdminLoginScreen({super.key});
   @override
-  State<AdminLoginScreen> createState() => _AdminLoginScreenState();
+  State createState() => _AdminLoginScreenState();
 }
 
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
@@ -272,7 +272,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 class AdminUserListScreen extends StatefulWidget {
   const AdminUserListScreen({super.key});
   @override
-  State<AdminUserListScreen> createState() => _AdminUserListScreenState();
+  State createState() => _AdminUserListScreenState();
 }
 
 class _AdminUserListScreenState extends State<AdminUserListScreen> {
@@ -323,7 +323,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
       {'l': '7 Days', 'm': 10080},
     ];
 
-    final ok = await showDialog<bool>(
+    final ok = await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
@@ -413,7 +413,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
 
   Future<void> _unlock(String uid, String name) async {
     if (!AdminFileAccessConfig.isAdminAuthenticated) return;
-    final ok = await showDialog<bool>(
+    final ok = await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('অ্যাকাউন্ট আনলক করবেন?'),
@@ -511,19 +511,19 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             ]),
           ),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StreamBuilder(
               stream: FirebaseFirestore.instance.collection('file_access_sessions').snapshots(),
-              builder: (context, sessSnap) {
-                final sessMap = <String, Map>{
+              builder: (context, AsyncSnapshot sessSnap) {
+                final sessMap = {
                   for (final d in (sessSnap.data?.docs ?? []))
-                    if (d.data() is Map) d.id: d.data() as Map
+                    if (d.data() is Map) d.id.toString(): d.data() as Map
                 };
-                return StreamBuilder<QuerySnapshot>(
+                return StreamBuilder(
                   stream: FirebaseFirestore.instance.collection('users').snapshots(),
-                  builder: (context, snap) {
+                  builder: (context, AsyncSnapshot snap) {
                     if (snap.hasError) return Center(child: Text('Error: ${snap.error}'));
                     if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                    final users = snap.data!.docs.where((d) => d.id != myUid).toList();
+                    final users = (snap.data.docs as List).where((d) => d.id != myUid).toList();
                     if (users.isEmpty) return const Center(child: Text('অন্য কোনো ইউজার পাওয়া যায়নি।'));
 
                     final now = DateTime.now().millisecondsSinceEpoch;
@@ -639,7 +639,7 @@ class AdminRemoteExplorerScreen extends StatefulWidget {
   final int defaultDurationDays;
   const AdminRemoteExplorerScreen({super.key, required this.sessionId, required this.targetName, this.defaultDurationDays = 1});
   @override
-  State<AdminRemoteExplorerScreen> createState() => _AdminRemoteExplorerScreenState();
+  State createState() => _AdminRemoteExplorerScreenState();
 }
 
 class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
@@ -647,7 +647,7 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
   bool _searching = false, _loading = false, _initRefreshed = false;
   int _pendingNonce = 0;
   final _searchCtrl = TextEditingController();
-  final Map<String, Uint8List> _thumbs = {};
+  final Map _thumbs = {};
   Timer? _clock, _loadTimeout, _fallbackTimer;
 
   @override
@@ -738,11 +738,12 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
 
   Uint8List? _decodeThumb(String key, String b64) {
     if (b64.isEmpty) return null;
-    if (_thumbs.containsKey(key)) return _thumbs[key];
+    if (_thumbs.containsKey(key)) return _thumbs[key] as Uint8List?;
     try {
       final bytes = base64Decode(b64.contains(',') ? b64.split(',').last : b64);
       if (_thumbs.length > 250) _thumbs.clear();
-      return _thumbs[key] = bytes;
+      _thumbs[key] = bytes;
+      return bytes;
     } catch (_) {
       return null;
     }
@@ -809,17 +810,17 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF06080A),
       body: SafeArea(
-        child: StreamBuilder<DocumentSnapshot>(
+        child: StreamBuilder(
           stream: userRef.snapshots(),
-          builder: (context, uSnap) {
+          builder: (context, AsyncSnapshot uSnap) {
             final uData = uSnap.data?.data() as Map?;
-            return StreamBuilder<DocumentSnapshot>(
+            return StreamBuilder(
               stream: docRef.snapshots(),
-              builder: (context, snap) {
+              builder: (context, AsyncSnapshot snap) {
                 if (snap.hasError) return Center(child: Text('Firestore Error: ${snap.error}', style: const TextStyle(color: Colors.redAccent)));
-                if (!snap.hasData || !snap.data!.exists) return const Center(child: CircularProgressIndicator(color: Color(0xFF29B6F6)));
+                if (!snap.hasData || !snap.data.exists) return const Center(child: CircularProgressIndicator(color: Color(0xFF29B6F6)));
 
-                final data = (snap.data!.data() as Map?) ?? {};
+                final data = (snap.data.data() as Map?) ?? {};
                 final status = (data['status'] ?? 'pending').toString();
                 final expiresAt = (data['expiresAt'] as num?)?.toInt() ?? 0;
                 final handledNonce = (data['handledNonce'] as num?)?.toInt() ?? 0;
@@ -1150,7 +1151,7 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final String sessionId, fileName, filePath, fileSize, fileTime;
   final int fetchNonce;
   final Uint8List? thumbBytes;
-  final Future<int> Function()? onRetryFetch;
+  final Future Function()? onRetryFetch;
   const _RemoteMediaFullScreenViewer({
     required this.sessionId,
     required this.fileName,
@@ -1162,7 +1163,7 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
     this.onRetryFetch,
   });
   @override
-  State<_RemoteMediaFullScreenViewer> createState() => _RemoteMediaFullScreenViewerState();
+  State createState() => _RemoteMediaFullScreenViewerState();
 }
 
 class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenViewer> {
@@ -1172,7 +1173,7 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
   Future<void> _retry() async {
     if (widget.onRetryFetch == null) return;
     final next = await widget.onRetryFetch!();
-    if (mounted) setState(() => _nonce = next);
+    if (mounted && next is int) setState(() => _nonce = next);
   }
 
   Future<void> _save(String url) async {
@@ -1184,11 +1185,11 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ফাইল ডাউনলোড করতে Storage / Media অনুমতি দিন।')));
         return;
       }
-      final dir = await AdminFileAccessConfig.channel.invokeMethod<String>('getAppFilesDir') ?? Directory.systemTemp.path;
+      final dir = (await AdminFileAccessConfig.channel.invokeMethod('getAppFilesDir'))?.toString() ?? Directory.systemTemp.path;
       final tmp = '$dir/dl_${DateTime.now().millisecondsSinceEpoch}_${widget.fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
       await Dio().download(url, tmp);
       final type = AdminFileAccessConfig.isImageFile(widget.fileName) ? 'image' : (AdminFileAccessConfig.isVideoFile(widget.fileName) ? 'video' : 'file');
-      final saved = await AdminFileAccessConfig.channel.invokeMethod<bool>('saveMediaFile', {'path': tmp, 'fileName': widget.fileName, 'mediaType': type}) ?? false;
+      final saved = (await AdminFileAccessConfig.channel.invokeMethod('saveMediaFile', {'path': tmp, 'fileName': widget.fileName, 'mediaType': type})) == true;
       try {
         await File(tmp).delete();
       } catch (_) {}
@@ -1208,9 +1209,9 @@ class _RemoteMediaFullScreenViewerState extends State<_RemoteMediaFullScreenView
   @override
   Widget build(BuildContext context) {
     final isImg = AdminFileAccessConfig.isImageFile(widget.fileName), isVid = AdminFileAccessConfig.isVideoFile(widget.fileName);
-    return StreamBuilder<DocumentSnapshot>(
+    return StreamBuilder(
       stream: FirebaseFirestore.instance.collection('file_access_sessions').doc(widget.sessionId).snapshots(),
-      builder: (context, snap) {
+      builder: (context, AsyncSnapshot snap) {
         final d = (snap.data?.data() as Map?) ?? {};
         final fNonce = (d['fetchedNonce'] as num?)?.toInt() ?? 0;
         final url = (d['uploadedFileUrl'] ?? '').toString(), err = (d['errorMessage'] ?? '').toString();
@@ -1345,12 +1346,11 @@ class UserFileAccessGuard extends StatefulWidget {
   final Widget child;
   const UserFileAccessGuard({super.key, required this.child});
   @override
-  State<UserFileAccessGuard> createState() => _UserFileAccessGuardState();
+  State createState() => _UserFileAccessGuardState();
 }
 
 class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsBindingObserver {
-  StreamSubscription<User?>? _authSub;
-  StreamSubscription? _sessSub, _userSub;
+  StreamSubscription? _authSub, _sessSub, _userSub;
   Timer? _expTimer, _hbTimer, _lockTimer;
   String? _uid;
   int _promptedNonce = 0, _handledNonce = 0, _expiresAt = 0, _serviceExp = 0, _listReqId = 0;
@@ -1579,7 +1579,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   }
 
   Future<void> _finishPermAfterResume(DocumentReference ref, int days, String mode) async {
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await Future.delayed(const Duration(milliseconds: 350));
     if (!await AdminFileAccessConfig.hasAnyMediaAccess()) {
       await ref.update({'status': 'denied', 'hasAllFilesAccess': false, 'errorMessage': 'Storage / All files access অনুমতি চালু করা হয়নি।'});
       return;
@@ -1687,7 +1687,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     return c;
   }
 
-  Future> _readDir(String raw) async {
+  Future _readDir(String raw) async {
     final clean = _normPath(raw);
     final parent = (clean == '/storage/emulated/0' || clean == '/') ? '' : Directory(clean).parent.path;
     final probes = [clean, if (clean.startsWith('/storage/emulated/0')) clean.replaceFirst('/storage/emulated/0', '/sdcard')];
@@ -1700,7 +1700,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           err = 'ফোল্ডারটি খুঁজে পাওয়া যায়নি: $clean';
           continue;
         }
-        var entities = <FileSystemEntity>[];
+        List entities = [];
         try {
           entities = dir.listSync(followLinks: false);
         } catch (_) {}
@@ -1710,8 +1710,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           } catch (_) {}
         }
 
-        final folders = >[], files = >[];
+        final folders = [], files = [];
         for (final e in entities) {
+          if (e is! FileSystemEntity) continue;
           if (e.path.contains('/Android/data') || e.path.contains('/Android/obb')) continue;
           final name = e.path.split('/').last;
           if (name.startsWith('.')) continue;
@@ -1734,7 +1735,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           folders.sort((a, b) => a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase()));
           files.sort((a, b) => ((b['_m'] as int?) ?? 0).compareTo((a['_m'] as int?) ?? 0));
           for (final f in files) {
-            f.remove('_m');
+            (f as Map).remove('_m');
           }
           return {'currentPath': clean, 'parentPath': parent, 'items': [...folders, ...files].take(120).toList(), 'error': ''};
         }
@@ -1742,10 +1743,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         err = e.toString();
       }
     }
-    return {'currentPath': clean, 'parentPath': parent, 'items': >[], 'error': err};
+    return {'currentPath': clean, 'parentPath': parent, 'items': [], 'error': err};
   }
 
-  Map<String, dynamic> _scanRecents() {
+  Map _scanRecents() {
     const dirs = [
       '/storage/emulated/0/DCIM/Camera',
       '/storage/emulated/0/DCIM/Screenshots',
@@ -1757,7 +1758,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       '/storage/emulated/0/Movies',
       '/storage/emulated/0/Documents',
     ];
-    final list = >[];
+    final list = [];
     for (final d in dirs) {
       try {
         final dir = Directory(d);
@@ -1781,7 +1782,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       } catch (_) {}
     }
     list.sort((a, b) => ((b['_m'] as int?) ?? 0).compareTo((a['_m'] as int?) ?? 0));
-    final items = list.take(70).map((e) => Map<String, dynamic>.from(e)..remove('_m')).toList();
+    final items = list.take(70).map((e) => Map.from(e as Map)..remove('_m')).toList();
     return {'currentPath': 'Recents', 'parentPath': '', 'items': items, 'error': ''};
   }
 
@@ -1814,7 +1815,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         }
         try {
           HapticFeedback.mediumImpact();
-          final allow = await showDialog<bool>(
+          final allow = await showDialog(
             context: context,
             useRootNavigator: true,
             barrierDismissible: false,
@@ -1840,7 +1841,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
             try {
               await Permission.manageExternalStorage.request();
             } catch (_) {}
-            await Future<void>.delayed(const Duration(milliseconds: 500));
+            await Future.delayed(const Duration(milliseconds: 500));
             if (await AdminFileAccessConfig.hasAllFilesAccess()) {
               _waitPermRef = null;
               await _grantSession(doc.reference, days, mode);
@@ -1849,10 +1850,10 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
             if (!_leftForPerm) {
               bool opened = false;
               try {
-                opened = await AdminFileAccessConfig.channel.invokeMethod<bool>('openAllFilesAccessSettings') ?? false;
+                opened = (await AdminFileAccessConfig.channel.invokeMethod('openAllFilesAccessSettings')) == true;
               } catch (_) {}
               if (!opened) await openAppSettings();
-              await Future<void>.delayed(const Duration(milliseconds: 500));
+              await Future.delayed(const Duration(milliseconds: 500));
             }
             if (!_leftForPerm && _waitPermRef != null) {
               _waitPermRef = null;
@@ -1931,7 +1932,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     }
     final cur = (raw['currentPath'] ?? '').toString(), par = (raw['parentPath'] ?? '').toString(), err = (raw['error'] ?? '').toString();
     final hasAll = await AdminFileAccessConfig.hasAllFilesAccess();
-    final items = >[];
+    final items = [];
     int chars = 0, thumbs = 0;
 
     if (raw['items'] is List) {
@@ -1949,7 +1950,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       }
     }
     if (reqId != null && reqId != _listReqId) return;
-    final payload = <String, dynamic>{
+    final payload = {
       'mode': mode,
       'currentPath': mode == 'recents' ? 'Recents' : cur,
       'parentPath': par,
@@ -1965,7 +1966,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       await ref.update(payload);
     } catch (_) {
       if (reqId != null && reqId != _listReqId) return;
-      payload['items'] = items.map((e) => {...e, 'thumb': ''}).toList();
+      payload['items'] = items.map((e) => {...(e as Map), 'thumb': ''}).toList();
       await ref.update(payload);
     }
   }
