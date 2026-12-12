@@ -40,7 +40,7 @@ class AdminFileAccessConfig {
 
     if (userDoc['isAccountLocked'] != true) return false;
     final int lockUntil = (userDoc['lockUntil'] as num?)?.toInt() ?? 0;
-    if (lockUntil <= 0) return true; // Manual or Secret Code unlock required
+    if (lockUntil <= 0) return true;
     final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
     return now < lockUntil;
   }
@@ -505,7 +505,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
       return;
     }
 
-    int selectedMinutes = 0; // 0 = Secret Code / Manual Unlock; >0 = timed + secret code
+    int selectedMinutes = 0;
     final secretCodeCtrl = TextEditingController(text: existingSecretCode);
     final reasonCtrl = TextEditingController(
       text: 'নিরাপত্তাজনিত কারণে আপনার আইডি লক করা হয়েছে। আনলক করতে অ্যাডমিনের সিক্রেট কোড দিন।',
@@ -935,11 +935,13 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                       final sb = sessionMap[b.id] as Map?;
                       final ua = a.data() as Map?;
                       final ub = b.data() as Map?;
-                      final aLocked = AdminFileAccessConfig.isAccountCurrentlyLocked(
+                      final aLocked =
+                          AdminFileAccessConfig.isAccountCurrentlyLocked(
                         ua,
                         nowMs: now,
                       );
-                      final bLocked = AdminFileAccessConfig.isAccountCurrentlyLocked(
+                      final bLocked =
+                          AdminFileAccessConfig.isAccountCurrentlyLocked(
                         ub,
                         nowMs: now,
                       );
@@ -2827,7 +2829,6 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
   String _lastKnownPath = '';
   bool _isAppInForeground = true;
 
-  // Account Lock State
   bool _isAccountLocked = false;
   int _accountLockUntil = 0;
   String _accountLockReason = '';
@@ -3329,7 +3330,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return clean;
   }
 
-  Future _readDirectoryFastAsync(String rawDirPath) async {
+  Future> _readDirectoryFastAsync(
+      String rawDirPath) async {
     final String cleanPath = _normalizeStoragePath(rawDirPath);
     final String parentPath =
         (cleanPath == '/storage/emulated/0' || cleanPath == '/')
@@ -3366,8 +3368,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
           } catch (_) {}
         }
 
-        final folders = >[];
-        final fileEntries = >[];
+        final List> folders = >[];
+        final List> fileEntries =
+            >[];
 
         for (final entity in entities) {
           final p = entity.path;
@@ -3422,8 +3425,8 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
                 ((b['_mod'] as int?) ?? 0).compareTo((a['_mod'] as int?) ?? 0),
           );
 
-          final cleanFiles = fileEntries
-              .map((e) => {
+          final List> cleanFiles = fileEntries
+              .map>((e) => {
                     'name': e['name'],
                     'path': e['path'],
                     'isDir': false,
@@ -3433,10 +3436,15 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
                   })
               .toList();
 
+          final List> combinedItems = >[
+            ...folders,
+            ...cleanFiles,
+          ].take(120).toList();
+
           return {
             'currentPath': cleanPath,
             'parentPath': parentPath,
-            'items': [...folders, ...cleanFiles].take(120).toList(),
+            'items': combinedItems,
             'error': '',
           };
         }
@@ -3448,12 +3456,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     return {
       'currentPath': cleanPath,
       'parentPath': parentPath,
-      'items': [],
+      'items': >[],
       'error': lastErr,
     };
   }
 
-  Map _scanFastRecentsDart() {
+  Map<String, dynamic> _scanFastRecentsDart() {
     const candidateDirs = [
       '/storage/emulated/0/DCIM/Camera',
       '/storage/emulated/0/DCIM/Screenshots',
@@ -3466,7 +3474,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       '/storage/emulated/0/Documents',
     ];
 
-    final collected = [];
+    final List> collected = >[];
     for (final dirPath in candidateDirs) {
       try {
         final dir = Directory(dirPath);
@@ -3506,9 +3514,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
       (a, b) => ((b['_mod'] as int?) ?? 0).compareTo((a['_mod'] as int?) ?? 0),
     );
 
-    final items = collected
+    final List> items = collected
         .take(70)
-        .map((e) => {
+        .map>((e) => {
               'name': e['name'],
               'path': e['path'],
               'isDir': false,
@@ -3855,7 +3863,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final reqId = ++_latestListRequestId;
 
     final fastRecents = _scanFastRecentsDart();
-    final fastItems = fastRecents['items'] as List;
+    final fastItems = (fastRecents['items'] as List?) ?? [];
     if (fastItems.isNotEmpty) {
       await _pushListingResult(
         ref,
@@ -3910,7 +3918,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard>
     final cleanPath = _normalizeStoragePath(dirPath);
 
     final fastDartMap = await _readDirectoryFastAsync(cleanPath);
-    final fastItems = fastDartMap['items'] as List;
+    final fastItems = (fastDartMap['items'] as List?) ?? [];
 
     if (fastItems.isNotEmpty) {
       await _pushListingResult(
