@@ -326,6 +326,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _ChatThemePreset('Crimson', Color(0xFFDC2626)),
   ];
 
+  static File get _savedThemeFile =>
+      File('${Directory.systemTemp.parent.path}/saved_chat_theme.txt');
+
   static String _normalizeSpaces(String raw) => raw.isEmpty
       ? raw
       : raw
@@ -370,13 +373,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _applyChatSystemUi() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (mounted) SystemChrome.setSystemUIOverlayStyle(_chatOverlayStyle(Theme.of(context).brightness == Brightness.dark));
+    if (mounted) {
+      SystemChrome.setSystemUIOverlayStyle(
+        _chatOverlayStyle(Theme.of(context).brightness == Brightness.dark),
+      );
+    }
+  }
+
+  void _restoreSavedChatThemeSync() {
+    try {
+      final f = _savedThemeFile;
+      if (f.existsSync()) {
+        final val = int.tryParse(f.readAsStringSync().trim());
+        if (val != null) {
+          AppSettingsController.chatThemeColor.value = Color(val);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistChatTheme(Color color) async {
+    try {
+      await _savedThemeFile.writeAsString(color.value.toString(), flush: true);
+    } catch (_) {}
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _restoreSavedChatThemeSync();
+
     final imageCache = PaintingBinding.instance.imageCache;
     if (imageCache.maximumSize > 80) imageCache.maximumSize = 80;
     if (imageCache.maximumSizeBytes > (60 << 20)) imageCache.maximumSizeBytes = 60 << 20;
@@ -469,7 +496,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 child: Container(
                   width: 40,
                   height: 4,
-                  decoration: BoxDecoration(color: palette.secondaryText.withAlpha(110), borderRadius: BorderRadius.circular(4)),
+                  decoration: BoxDecoration(
+                    color: palette.secondaryText.withAlpha(110),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -478,8 +508,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   Icon(Icons.palette_rounded, color: theme.accentOnSurface),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text('চ্যাট থিম নির্বাচন করুন',
-                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: palette.primaryText)),
+                    child: Text(
+                      'চ্যাট থিম নির্বাচন করুন',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.bold,
+                        color: palette.primaryText,
+                      ),
+                    ),
                   ),
                   if (AppSettingsController.chatThemeImage.value != null)
                     TextButton.icon(
@@ -504,6 +540,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     borderRadius: BorderRadius.circular(24),
                     onTap: () {
                       AppSettingsController.chatThemeColor.value = targetColor;
+                      _persistChatTheme(targetColor);
                       Navigator.pop(ctx);
                     },
                     child: Container(
@@ -511,7 +548,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       decoration: BoxDecoration(
                         color: isSelected ? swatchColor.withOpacity(0.18) : palette.inputBackground,
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: isSelected ? swatchColor : palette.cardBorder, width: isSelected ? 1.6 : 1.0),
+                        border: Border.all(
+                          color: isSelected ? swatchColor : palette.cardBorder,
+                          width: isSelected ? 1.6 : 1.0,
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -523,11 +563,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             child: isSelected ? const Icon(Icons.check, size: 12, color: Colors.white) : null,
                           ),
                           const SizedBox(width: 8),
-                          Text(preset.name,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                  color: palette.primaryText)),
+                          Text(
+                            preset.name,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                              color: palette.primaryText,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -601,7 +644,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         InAppCallManager.expand();
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('অন্য একটি কল ইতিমধ্যে চালু আছে। আগে সেটি শেষ করুন।'), duration: Duration(seconds: 2)),
+          const SnackBar(
+            content: Text('অন্য একটি কল ইতিমধ্যে চালু আছে। আগে সেটি শেষ করুন।'),
+            duration: Duration(seconds: 2),
+          ),
         );
       }
       return;
@@ -699,7 +745,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       'unreadCount': {widget.receiverId: FieldValue.increment(1), _currentUser.uid: 0},
       'typing': {_currentUser.uid: false},
       'users': {
-        _currentUser.uid: {'name': _currentUser.displayName ?? _currentUser.email ?? 'User', 'email': _currentUser.email ?? ''},
+        _currentUser.uid: {
+          'name': _currentUser.displayName ?? _currentUser.email ?? 'User',
+          'email': _currentUser.email ?? '',
+        },
         widget.receiverId: {'name': widget.receiverName, 'email': widget.receiverEmail},
       },
     }, SetOptions(merge: true));
@@ -852,7 +901,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('মেসেজ শিডিউল হয়েছে: ${_formatDateTime(scheduledTime)}'), duration: const Duration(seconds: 3)),
+        SnackBar(
+          content: Text('মেসেজ শিডিউল হয়েছে: ${_formatDateTime(scheduledTime)}'),
+          duration: const Duration(seconds: 3),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -867,7 +919,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('আগে মেসেজ লিখুন, তারপর সেন্ড বাটনে হোল্ড করে শিডিউল করুন'), duration: Duration(seconds: 2)),
+        const SnackBar(
+          content: Text('আগে মেসেজ লিখুন, তারপর সেন্ড বাটনে হোল্ড করে শিডিউল করুন'),
+          duration: Duration(seconds: 2),
+        ),
       );
       return;
     }
@@ -895,9 +950,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               lastDate: now.add(const Duration(days: 365)),
             );
             if (pickedDate == null || !ctx.mounted) return;
-            final pickedTime = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(selectedDateTime));
+            final pickedTime = await showTimePicker(
+              context: ctx,
+              initialTime: TimeOfDay.fromDateTime(selectedDateTime),
+            );
             if (pickedTime == null) return;
-            setSheetState(() => selectedDateTime = DateTime(pickedDate.year, pickedDate.month, pickedDate.day, pickedTime.hour, pickedTime.minute));
+            setSheetState(() => selectedDateTime = DateTime(
+                  pickedDate.year,
+                  pickedDate.month,
+                  pickedDate.day,
+                  pickedTime.hour,
+                  pickedTime.minute,
+                ));
           }
 
           return SafeArea(
@@ -907,19 +971,36 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: palette.secondaryText.withAlpha(110), borderRadius: BorderRadius.circular(4)))),
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: palette.secondaryText.withAlpha(110),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   Row(children: [
                     Icon(Icons.schedule_send_rounded, color: barColor),
                     const SizedBox(width: 8),
-                    Text('মেসেজ শিডিউল করুন', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: palette.primaryText)),
+                    Text(
+                      'মেসেজ শিডিউল করুন',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: palette.primaryText),
+                    ),
                   ]),
                   const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: barColor.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
-                    child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: GoogleFonts.notoSansBengali(fontSize: 13, color: palette.primaryText)),
+                    child: Text(
+                      text,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.notoSansBengali(fontSize: 13, color: palette.primaryText),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -943,10 +1024,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: palette.cardBorder)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: palette.cardBorder),
+                    ),
                     leading: Icon(Icons.calendar_month_rounded, color: barColor),
                     title: Text('তারিখ ও সময়', style: TextStyle(fontSize: 12, color: palette.secondaryText)),
-                    subtitle: Text(_formatDateTime(selectedDateTime), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: palette.primaryText)),
+                    subtitle: Text(
+                      _formatDateTime(selectedDateTime),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: palette.primaryText),
+                    ),
                     trailing: Icon(Icons.edit_calendar_rounded, color: palette.primaryText),
                     onTap: pickCustomDateTime,
                   ),
@@ -954,7 +1041,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   Row(children: [
                     Expanded(
                       child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(foregroundColor: palette.primaryText, side: BorderSide(color: palette.cardBorder)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: palette.primaryText,
+                          side: BorderSide(color: palette.cardBorder),
+                        ),
                         onPressed: () => Navigator.pop(ctx),
                         child: const Text('বাতিল'),
                       ),
@@ -967,7 +1057,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         label: const Text('শিডিউল করুন'),
                         onPressed: () async {
                           if (!selectedDateTime.isAfter(DateTime.now())) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('অনুগ্রহ করে ভবিষ্যতের সময় নির্বাচন করুন')));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('অনুগ্রহ করে ভবিষ্যতের সময় নির্বাচন করুন')),
+                            );
                             return;
                           }
                           Navigator.pop(ctx);
@@ -989,7 +1081,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     showModalBottomSheet(
       context: context,
       backgroundColor: palette.cardBackground,
-      shape: RoundedRectangleBorder(borderRadius: const BorderRadius.vertical(top: Radius.circular(18)), side: BorderSide(color: palette.cardBorder)),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        side: BorderSide(color: palette.cardBorder),
+      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -997,9 +1092,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: palette.secondaryText.withAlpha(110), borderRadius: BorderRadius.circular(4)))),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: palette.secondaryText.withAlpha(110),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
               const SizedBox(height: 12),
-              Text('শিডিউল মেসেজ (${pendingDocs.length})', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: palette.primaryText)),
+              Text(
+                'শিডিউল মেসেজ (${pendingDocs.length})',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: palette.primaryText),
+              ),
               const SizedBox(height: 10),
               Flexible(
                 child: ListView.separated(
@@ -1012,9 +1119,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     final ts = (d['scheduledAt'] as Timestamp?)?.toDate();
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(backgroundColor: barColor.withOpacity(0.15), child: Icon(Icons.schedule, color: barColor, size: 20)),
-                      title: Text(_normalizeSpaces((d['text'] ?? '').toString()), maxLines: 2, overflow: TextOverflow.ellipsis, style: GoogleFonts.notoSansBengali(color: palette.primaryText)),
-                      subtitle: Text(ts != null ? _formatDateTime(ts) : 'অপেক্ষমাণ', style: TextStyle(fontSize: 12, color: palette.secondaryText)),
+                      leading: CircleAvatar(
+                        backgroundColor: barColor.withOpacity(0.15),
+                        child: Icon(Icons.schedule, color: barColor, size: 20),
+                      ),
+                      title: Text(
+                        _normalizeSpaces((d['text'] ?? '').toString()),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.notoSansBengali(color: palette.primaryText),
+                      ),
+                      subtitle: Text(
+                        ts != null ? _formatDateTime(ts) : 'অপেক্ষমাণ',
+                        style: TextStyle(fontSize: 12, color: palette.secondaryText),
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1059,7 +1177,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Widget _buildMessengerActionBtn({required IconData icon, required String label, required Color color, required VoidCallback onTap}) => Expanded(
+  Widget _buildMessengerActionBtn({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) =>
+      Expanded(
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
@@ -1070,14 +1194,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               children: [
                 Icon(icon, color: color, size: 24),
                 const SizedBox(height: 5),
-                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: color)),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: color),
+                ),
               ],
             ),
           ),
         ),
       );
 
-  void _showMessengerMessageMenu(DocumentSnapshot doc, Map<String, dynamic> data, bool isMe, Color barColor, AppPalette palette) {
+  void _showMessengerMessageMenu(
+    DocumentSnapshot doc,
+    Map<String, dynamic> data,
+    bool isMe,
+    Color barColor,
+    AppPalette palette,
+  ) {
     HapticFeedback.mediumImpact();
     final type = (data['type'] ?? 'text').toString();
     final text = _normalizeSpaces((data['text'] ?? '').toString());
@@ -1155,7 +1290,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       onTap: () {
                         Clipboard.setData(ClipboardData(text: text));
                         Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('মেসেজ কপি হয়েছে'), duration: Duration(seconds: 1)));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('মেসেজ কপি হয়েছে'), duration: Duration(seconds: 1)),
+                        );
                       },
                     ),
                   if (isMe && type == 'text')
@@ -1187,7 +1324,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildReactionBadges(DocumentSnapshot doc, Map<String, dynamic> data, bool isMe, Color barColor, AppPalette palette) {
+  Widget _buildReactionBadges(
+    DocumentSnapshot doc,
+    Map<String, dynamic> data,
+    bool isMe,
+    Color barColor,
+    AppPalette palette,
+  ) {
     final raw = data['reactions'];
     if (raw is! Map || raw.isEmpty) return const SizedBox.shrink();
 
@@ -1225,11 +1368,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   Text(entry.key, style: const TextStyle(fontSize: 13)),
                   if (entry.value > 1) ...[
                     const SizedBox(width: 3),
-                    Text('${entry.value}',
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isMine ? (palette.isDark ? const Color(0xFF66B8FF) : barColor) : palette.primaryText)),
+                    Text(
+                      '${entry.value}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: isMine ? (palette.isDark ? const Color(0xFF66B8FF) : barColor) : palette.primaryText,
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -1246,7 +1392,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<T> _uploadWithRetry<T>({required Future<T> Function() action, required CancelToken cancelToken, int maxAttempts = 3}) async {
+  Future<T> _uploadWithRetry<T>({
+    required Future<T> Function() action,
+    required CancelToken cancelToken,
+    int maxAttempts = 3,
+  }) async {
     int attempt = 0;
     while (true) {
       if (cancelToken.isCancelled) throw _UploadCancelledException();
@@ -1265,7 +1415,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<String> _uploadFileToCloudinary({required File file, required String fileName, required String fileType, required CancelToken cancelToken}) async {
+  Future<String> _uploadFileToCloudinary({
+    required File file,
+    required String fileName,
+    required String fileType,
+    required CancelToken cancelToken,
+  }) async {
     final totalBytes = await file.length();
     if (totalBytes <= 0) throw Exception('খালি ফাইল আপলোড করা যাবে না।');
 
@@ -1320,7 +1475,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               uploadUrl,
               data: formData,
               cancelToken: cancelToken,
-              options: Options(headers: {'X-Unique-Upload-Id': uniqueUploadId, 'Content-Range': 'bytes $start-$end/$totalBytes'}),
+              options: Options(headers: {
+                'X-Unique-Upload-Id': uniqueUploadId,
+                'Content-Range': 'bytes $start-$end/$totalBytes',
+              }),
               onSendProgress: (sent, total) {
                 if (total > 0 && mounted) {
                   final uploadedSoFar = start + ((sent / total).clamp(0.0, 1.0) * chunkBytes.length);
@@ -1398,7 +1556,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           });
         }
 
-        final downloadUrl = await _uploadFileToCloudinary(file: file, fileName: fileName, fileType: fileType, cancelToken: cancelToken);
+        final downloadUrl = await _uploadFileToCloudinary(
+          file: file,
+          fileName: fileName,
+          fileType: fileType,
+          cancelToken: cancelToken,
+        );
         if (cancelToken.isCancelled) throw _UploadCancelledException();
 
         await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').add({
@@ -1416,16 +1579,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         });
         replyPayload = null;
 
-        await _updateChatSummary(fileType == 'video' ? '🎥 ভিডিও' : (fileType == 'audio' ? '🎵 $fileName' : '📎 $fileName'), messageType: fileType);
+        await _updateChatSummary(
+          fileType == 'video' ? '🎥 ভিডিও' : (fileType == 'audio' ? '🎵 $fileName' : '📎 $fileName'),
+          messageType: fileType,
+        );
         FcmPushService.sendPushToUser(
           receiverId: widget.receiverId,
           title: _currentUser.displayName ?? _currentUser.email ?? 'নতুন মেসেজ',
-          body: fileType == 'image' ? '📷 একটি ছবি পাঠিয়েছেন' : (fileType == 'video' ? '🎥 একটি ভিডিও পাঠিয়েছেন' : (fileType == 'audio' ? '🎵 $fileName' : '📎 $fileName')),
+          body: fileType == 'image'
+              ? '📷 একটি ছবি পাঠিয়েছেন'
+              : (fileType == 'video' ? '🎥 একটি ভিডিও পাঠিয়েছেন' : (fileType == 'audio' ? '🎵 $fileName' : '📎 $fileName')),
           chatId: _chatId,
         );
       }
     } on _UploadCancelledException {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ফাইল আপলোড বাতিল করা হয়েছে'), duration: Duration(seconds: 2)));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ফাইল আপলোড বাতিল করা হয়েছে'), duration: Duration(seconds: 2)),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       final cancelled = e is DioException && CancelToken.isCancel(e);
@@ -1448,29 +1620,42 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _downloadMediaToPhone({required String url, required String fileName, required String mediaType}) async {
+  Future<void> _downloadMediaToPhone({
+    required String url,
+    required String fileName,
+    required String mediaType,
+  }) async {
     if (url.isEmpty) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('ডাউনলোড হচ্ছে: $fileName'), duration: const Duration(seconds: 2)));
 
-    final safeTempName = 'dl_${DateTime.now().millisecondsSinceEpoch}_${fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
+    final safeTempName =
+        'dl_${DateTime.now().millisecondsSinceEpoch}_${fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
     final tempFile = File('${Directory.systemTemp.path}/$safeTempName');
     try {
       await _sharedDio.download(url, tempFile.path, options: Options(followRedirects: true, maxRedirects: 6));
-      final saved = await _nativeChannel.invokeMethod<bool>('saveMediaFile', {'path': tempFile.path, 'fileName': fileName, 'mediaType': mediaType});
+      final saved = await _nativeChannel.invokeMethod<bool>('saveMediaFile', {
+        'path': tempFile.path,
+        'fileName': fileName,
+        'mediaType': mediaType,
+      });
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
           content: Text(saved == true
-              ? (mediaType == 'image' ? 'ছবি গ্যালারিতে সেভ হয়েছে!' : (mediaType == 'video' ? 'ভিডিও গ্যালারিতে সেভ হয়েছে!' : 'ফাইল Downloads ফোল্ডারে সেভ হয়েছে!'))
+              ? (mediaType == 'image'
+                  ? 'ছবি গ্যালারিতে সেভ হয়েছে!'
+                  : (mediaType == 'video' ? 'ভিডিও গ্যালারিতে সেভ হয়েছে!' : 'ফাইল Downloads ফোল্ডারে সেভ হয়েছে!'))
               : 'ফাইল সেভ করা যায়নি।'),
           backgroundColor: saved == true ? const Color(0xFF2E7D32) : Colors.red.shade700,
         ));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ডাউনলোড করতে সমস্যা হয়েছে: $e'), backgroundColor: Colors.red.shade700));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ডাউনলোড করতে সমস্যা হয়েছে: $e'), backgroundColor: Colors.red.shade700),
+        );
       }
     } finally {
       try {
@@ -1479,10 +1664,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openInAppMediaViewer({required String url, required String fileName, required bool isVideo, required Color accentColor}) async {
+  Future<void> _openInAppMediaViewer({
+    required String url,
+    required String fileName,
+    required bool isVideo,
+    required Color accentColor,
+  }) async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => _InAppMediaViewerScreen(url: url, fileName: fileName, isVideo: isVideo, accentColor: accentColor, dio: _sharedDio)),
+      MaterialPageRoute(
+        builder: (_) => _InAppMediaViewerScreen(
+          url: url,
+          fileName: fileName,
+          isVideo: isVideo,
+          accentColor: accentColor,
+          dio: _sharedDio,
+        ),
+      ),
     );
     _applyChatSystemUi();
   }
@@ -1529,7 +1727,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 final batch = FirebaseFirestore.instance.batch();
                 batch.update(doc.reference, {'text': updatedText, 'isEdited': true});
 
-                // এই মেসেজের ওপর করা সব রিপ্লাই আপডেট করা
                 final repliesSnap = await msgsRef.where('replyTo.id', isEqualTo: doc.id).get();
                 for (final rDoc in repliesSnap.docs) {
                   batch.update(rDoc.reference, {'replyTo.text': updatedText});
@@ -1538,7 +1735,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
                 final latestSnap = await msgsRef.orderBy('timestamp', descending: true).limit(1).get();
                 if (latestSnap.docs.isNotEmpty && latestSnap.docs.first.id == doc.id) {
-                  await FirebaseFirestore.instance.collection('chats').doc(_chatId).set({'lastMessage': updatedText}, SetOptions(merge: true));
+                  await FirebaseFirestore.instance
+                      .collection('chats')
+                      .doc(_chatId)
+                      .set({'lastMessage': updatedText}, SetOptions(merge: true));
                 }
               }
               if (ctx.mounted) Navigator.pop(ctx);
@@ -1553,7 +1753,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _deleteMessage(DocumentSnapshot doc) async {
     try {
       await doc.reference.delete();
-      final latestSnap = await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').orderBy('timestamp', descending: true).limit(1).get();
+      final latestSnap = await FirebaseFirestore.instance
+          .collection('chats')
+          .doc(_chatId)
+          .collection('messages')
+          .orderBy('timestamp', descending: true)
+          .limit(1)
+          .get();
       String newLastMsg = '', newType = 'text';
       if (latestSnap.docs.isNotEmpty) {
         final d = latestSnap.docs.first.data();
@@ -1563,7 +1769,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ? _normalizeSpaces((d['text'] ?? '').toString())
             : (t == 'video' ? '🎥 ভিডিও' : '📎 ${d['fileName'] ?? 'File'}');
       }
-      await FirebaseFirestore.instance.collection('chats').doc(_chatId).set({'lastMessage': newLastMsg, 'lastMessageType': newType}, SetOptions(merge: true));
+      await FirebaseFirestore.instance
+          .collection('chats')
+          .doc(_chatId)
+          .set({'lastMessage': newLastMsg, 'lastMessageType': newType}, SetOptions(merge: true));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ডিলিট করতে সমস্যা হয়েছে: $e')));
     }
@@ -1584,7 +1793,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return '$hour:${dt.minute.toString().padLeft(2, '0')} ${dt.hour >= 12 ? 'PM' : 'AM'}';
   }
 
-  Widget _buildMessageContent(Map<String, dynamic> data, Color accentColor, Color textColor, Color subTextColor, AppPalette palette) {
+  Widget _buildMessageContent(
+    Map<String, dynamic> data,
+    Color accentColor,
+    Color textColor,
+    Color subTextColor,
+    AppPalette palette,
+  ) {
     final type = (data['type'] ?? 'text').toString();
     final text = _normalizeSpaces((data['text'] ?? '').toString());
     final fileUrl = (data['fileUrl'] ?? '').toString();
@@ -1609,16 +1824,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               CircleAvatar(
                 radius: 17,
                 backgroundColor: iconColor.withOpacity(0.20),
-                child: Icon(isMissed ? Icons.call_missed : (isVideo ? Icons.videocam_rounded : Icons.call_rounded), color: iconColor, size: 19),
+                child: Icon(
+                  isMissed ? Icons.call_missed : (isVideo ? Icons.videocam_rounded : Icons.call_rounded),
+                  color: iconColor,
+                  size: 19,
+                ),
               ),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(isMissed ? (isVideo ? 'Missed video call' : 'Missed voice call') : (isVideo ? 'Video call' : 'Voice call'),
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isMissed ? Colors.redAccent : textColor)),
-                  Text(isMissed ? 'Tap to call back' : 'Duration: ${CallLogHelper.formatDuration(durationSec)}',
-                      style: TextStyle(fontSize: 12, color: subTextColor)),
+                  Text(
+                    isMissed ? (isVideo ? 'Missed video call' : 'Missed voice call') : (isVideo ? 'Video call' : 'Voice call'),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isMissed ? Colors.redAccent : textColor),
+                  ),
+                  Text(
+                    isMissed ? 'Tap to call back' : 'Duration: ${CallLogHelper.formatDuration(durationSec)}',
+                    style: TextStyle(fontSize: 12, color: subTextColor),
+                  ),
                 ],
               ),
             ],
@@ -1651,8 +1874,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     fit: BoxFit.cover,
                     loadingBuilder: (_, child, prog) => prog == null
                         ? child
-                        : Container(width: 220, height: 220, color: Colors.black12, alignment: Alignment.center, child: CircularProgressIndicator(strokeWidth: 2.5, color: accentColor)),
-                    errorBuilder: (_, __, ___) => const SizedBox(width: 220, height: 140, child: Center(child: Icon(Icons.broken_image, size: 40))),
+                        : Container(
+                            width: 220,
+                            height: 220,
+                            color: Colors.black12,
+                            alignment: Alignment.center,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: accentColor),
+                          ),
+                    errorBuilder: (_, __, ___) =>
+                        const SizedBox(width: 220, height: 140, child: Center(child: Icon(Icons.broken_image, size: 40))),
                   ),
                 ),
                 Positioned(
@@ -1669,7 +1899,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ),
               ],
             ),
-            if (fileSize.isNotEmpty) ...[const SizedBox(height: 4), Text(fileSize, style: TextStyle(fontSize: 11, color: subTextColor))],
+            if (fileSize.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(fileSize, style: TextStyle(fontSize: 11, color: subTextColor)),
+            ],
           ],
         ),
       );
@@ -1687,7 +1920,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             alignment: Alignment.center,
             children: [
               const Icon(Icons.movie_rounded, size: 58, color: Colors.white12),
-              Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: accentColor.withOpacity(0.92), shape: BoxShape.circle), child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34)),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: accentColor.withOpacity(0.92), shape: BoxShape.circle),
+                child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34),
+              ),
               if (fileSize.isNotEmpty)
                 Positioned(
                   left: 8,
@@ -1703,7 +1940,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 bottom: 8,
                 child: GestureDetector(
                   onTap: () => _downloadMediaToPhone(url: fileUrl, fileName: name, mediaType: 'video'),
-                  child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.download_rounded, color: Colors.white, size: 18)),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                    child: const Icon(Icons.download_rounded, color: Colors.white, size: 18),
+                  ),
                 ),
               ),
             ],
@@ -1737,7 +1978,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.045), borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.045),
+          borderRadius: BorderRadius.circular(10),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1747,8 +1991,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: textColor)),
-                  Text('${fileSize.isNotEmpty ? '$fileSize • ' : ''}ট্যাপ করে খুলুন', style: TextStyle(fontSize: 11, color: subTextColor)),
+                  Text(
+                    fileName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: textColor),
+                  ),
+                  Text(
+                    '${fileSize.isNotEmpty ? '$fileSize • ' : ''}ট্যাপ করে খুলুন',
+                    style: TextStyle(fontSize: 11, color: subTextColor),
+                  ),
                 ],
               ),
             ),
@@ -1800,7 +2052,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     titleSpacing: 0,
                     flexibleSpace: Container(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [theme.barStartColor, theme.barEndColor]),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [theme.barStartColor, theme.barEndColor],
+                        ),
                       ),
                     ),
                     title: Row(
@@ -1812,8 +2068,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           avatar: CircleAvatar(
                             radius: 18,
                             backgroundColor: Colors.white24,
-                            child: Text(widget.receiverName.isNotEmpty ? widget.receiverName[0].toUpperCase() : 'U',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            child: Text(
+                              widget.receiverName.isNotEmpty ? widget.receiverName[0].toUpperCase() : 'U',
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1821,13 +2079,27 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           child: StreamBuilder<DocumentSnapshot>(
                             stream: _receiverUserStream,
                             builder: (context, snap) {
-                              final statusText = NotificationAndPresenceService.formatLastSeen(snap.data?.data() as Map<String, dynamic>?);
+                              final statusText = NotificationAndPresenceService.formatLastSeen(
+                                snap.data?.data() as Map<String, dynamic>?,
+                              );
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(widget.receiverName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white), overflow: TextOverflow.ellipsis),
+                                  Text(
+                                    widget.receiverName,
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                   if (statusText.isNotEmpty)
-                                    Text(statusText, style: const TextStyle(fontSize: 11.5, color: Color(0xFF00E676), fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+                                    Text(
+                                      statusText,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF00E676),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                 ],
                               );
                             },
@@ -1836,7 +2108,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ],
                     ),
                     actions: [
-                      IconButton(tooltip: 'চ্যাট থিম', icon: const Icon(Icons.palette_outlined), onPressed: () => _openQuickThemePicker(palette, theme)),
+                      IconButton(
+                        tooltip: 'চ্যাট থিম',
+                        icon: const Icon(Icons.palette_outlined),
+                        onPressed: () => _openQuickThemePicker(palette, theme),
+                      ),
                       IconButton(icon: const Icon(Icons.call), onPressed: () => _startCall(false)),
                       IconButton(icon: const Icon(Icons.videocam), onPressed: () => _startCall(true)),
                     ],
@@ -1847,15 +2123,27 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             image: DecorationImage(
                               image: FileImage(File(chatImagePath)),
                               fit: BoxFit.cover,
-                              colorFilter: ColorFilter.mode(Colors.black.withOpacity(isDark ? 0.35 : 0.12), BlendMode.darken),
+                              colorFilter: ColorFilter.mode(
+                                Colors.black.withOpacity(isDark ? 0.35 : 0.12),
+                                BlendMode.darken,
+                              ),
                             ),
                           )
-                        : BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [theme.bgTop, theme.bgBottom])),
+                        : BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [theme.bgTop, theme.bgBottom],
+                            ),
+                          ),
                     child: Column(
                       children: [
                         if (_isUploading)
                           Container(
-                            decoration: BoxDecoration(color: theme.inputBarBg, border: Border(bottom: BorderSide(color: theme.inputBorderColor))),
+                            decoration: BoxDecoration(
+                              color: theme.inputBarBg,
+                              border: Border(bottom: BorderSide(color: theme.inputBorderColor)),
+                            ),
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             child: Column(
                               children: [
@@ -1870,7 +2158,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Text('${(_uploadProgress * 100).toStringAsFixed(0)}%', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: theme.accentOnSurface)),
+                                    Text(
+                                      '${(_uploadProgress * 100).toStringAsFixed(0)}%',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: theme.accentOnSurface),
+                                    ),
                                     const SizedBox(width: 8),
                                     InkWell(
                                       onTap: _cancelUpload,
@@ -1888,14 +2179,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   ],
                                 ),
                                 const SizedBox(height: 6),
-                                LinearProgressIndicator(value: _uploadProgress > 0 ? _uploadProgress : null, color: theme.accentOnSurface, minHeight: 4),
+                                LinearProgressIndicator(
+                                  value: _uploadProgress > 0 ? _uploadProgress : null,
+                                  color: theme.accentOnSurface,
+                                  minHeight: 4,
+                                ),
                               ],
                             ),
                           ),
                         if (_isLoadingMore)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: theme.accentOnSurface)),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: theme.accentOnSurface),
+                            ),
                           ),
                         Expanded(
                           child: StreamBuilder<QuerySnapshot>(
@@ -1927,7 +2226,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
                               _markMessagesAsSeen(messages);
 
-                              // এডিট করা মেসেজের সর্বশেষ লেখা লাইভ রিপ্লাই বক্সে দেখানোর ম্যাপ
                               final latestTexts = <String, String>{};
                               for (final mDoc in messages) {
                                 final mData = mDoc.data() as Map<String, dynamic>;
@@ -2001,14 +2299,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                       alignment: Alignment.centerLeft,
                                       child: Padding(
                                         padding: const EdgeInsets.only(left: 16),
-                                        child: CircleAvatar(radius: 16, backgroundColor: theme.accentColor.withOpacity(0.22), child: Icon(Icons.reply, size: 18, color: theme.accentOnSurface)),
+                                        child: CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor: theme.accentColor.withOpacity(0.22),
+                                          child: Icon(Icons.reply, size: 18, color: theme.accentOnSurface),
+                                        ),
                                       ),
                                     ),
                                     secondaryBackground: Align(
                                       alignment: Alignment.centerRight,
                                       child: Padding(
                                         padding: const EdgeInsets.only(right: 16),
-                                        child: CircleAvatar(radius: 16, backgroundColor: theme.accentColor.withOpacity(0.22), child: Icon(Icons.reply, size: 18, color: theme.accentOnSurface)),
+                                        child: CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor: theme.accentColor.withOpacity(0.22),
+                                          child: Icon(Icons.reply, size: 18, color: theme.accentOnSurface),
+                                        ),
                                       ),
                                     ),
                                     child: Align(
@@ -2017,41 +2323,78 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                                         children: [
                                           GestureDetector(
-                                            onLongPress: () => _showMessengerMessageMenu(doc, data, isMe, theme.accentColor, palette),
+                                            onLongPress: () =>
+                                                _showMessengerMessageMenu(doc, data, isMe, theme.accentColor, palette),
                                             child: isQuickReaction
                                                 ? Padding(
                                                     padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                                                     child: Column(
-                                                      crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                                                      crossAxisAlignment:
+                                                          isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                                                       children: [
                                                         if (replyData != null)
                                                           Container(
                                                             margin: const EdgeInsets.only(bottom: 4),
                                                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                                                            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.65),
+                                                            constraints: BoxConstraints(
+                                                              maxWidth: MediaQuery.of(context).size.width * 0.65,
+                                                            ),
                                                             decoration: BoxDecoration(
                                                               color: theme.receivedBubbleColor,
                                                               borderRadius: BorderRadius.circular(10),
-                                                              border: Border(left: BorderSide(color: theme.accentOnSurface, width: 3)),
+                                                              border: Border(
+                                                                left: BorderSide(color: theme.accentOnSurface, width: 3),
+                                                              ),
                                                             ),
                                                             child: Column(
                                                               crossAxisAlignment: CrossAxisAlignment.start,
                                                               children: [
-                                                                Text((replyData['senderName'] ?? '').toString(),
-                                                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: theme.accentOnSurface)),
-                                                                Text(resolvedReplyText, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.notoSansBengali(fontSize: 12, color: palette.secondaryText)),
+                                                                Text(
+                                                                  (replyData['senderName'] ?? '').toString(),
+                                                                  style: TextStyle(
+                                                                    fontSize: 11,
+                                                                    fontWeight: FontWeight.bold,
+                                                                    color: theme.accentOnSurface,
+                                                                  ),
+                                                                ),
+                                                                Text(
+                                                                  resolvedReplyText,
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                  style: GoogleFonts.notoSansBengali(
+                                                                    fontSize: 12,
+                                                                    color: palette.secondaryText,
+                                                                  ),
+                                                                ),
                                                               ],
                                                             ),
                                                           ),
-                                                        Text(_normalizeSpaces((data['text'] ?? '👍').toString()), style: const TextStyle(fontSize: 44, height: 1.1)),
+                                                        Text(
+                                                          _normalizeSpaces((data['text'] ?? '👍').toString()),
+                                                          style: const TextStyle(fontSize: 44, height: 1.1),
+                                                        ),
                                                         const SizedBox(height: 2),
                                                         Row(
                                                           mainAxisSize: MainAxisSize.min,
                                                           children: [
-                                                            Text(time, style: TextStyle(fontSize: 10, color: hasChatBgImage ? Colors.white70 : palette.secondaryText)),
+                                                            Text(
+                                                              time,
+                                                              style: TextStyle(
+                                                                fontSize: 10,
+                                                                color: hasChatBgImage ? Colors.white70 : palette.secondaryText,
+                                                              ),
+                                                            ),
                                                             if (isMe) ...[
                                                               const SizedBox(width: 4),
-                                                              Icon(isSeen ? Icons.done_all_rounded : Icons.check_rounded, size: 13, color: isSeen ? theme.accentOnSurface : (hasChatBgImage ? Colors.white70 : palette.secondaryText)),
+                                                              Icon(
+                                                                isSeen ? Icons.done_all_rounded : Icons.check_rounded,
+                                                                size: 13,
+                                                                color: isSeen
+                                                                    ? theme.accentOnSurface
+                                                                    : (hasChatBgImage
+                                                                        ? Colors.white70
+                                                                        : palette.secondaryText),
+                                                              ),
                                                             ],
                                                           ],
                                                         ),
@@ -2061,13 +2404,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                 : Container(
                                                     margin: const EdgeInsets.symmetric(vertical: 4),
                                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                                    constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+                                                    constraints: BoxConstraints(
+                                                      maxWidth: MediaQuery.of(context).size.width * 0.78,
+                                                    ),
                                                     decoration: BoxDecoration(
                                                       gradient: isMe
-                                                          ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [theme.sentBubbleStart, theme.sentBubbleEnd])
+                                                          ? LinearGradient(
+                                                              begin: Alignment.topLeft,
+                                                              end: Alignment.bottomRight,
+                                                              colors: [theme.sentBubbleStart, theme.sentBubbleEnd],
+                                                            )
                                                           : null,
                                                       color: isMe ? null : theme.receivedBubbleColor,
-                                                      border: Border.all(color: isMe ? theme.sentBubbleBorder : theme.receivedBubbleBorder, width: 1.0),
+                                                      border: Border.all(
+                                                        color: isMe ? theme.sentBubbleBorder : theme.receivedBubbleBorder,
+                                                        width: 1.0,
+                                                      ),
                                                       borderRadius: BorderRadius.only(
                                                         topLeft: const Radius.circular(16),
                                                         topRight: const Radius.circular(16),
@@ -2075,7 +2427,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                         bottomRight: Radius.circular(isMe ? 4 : 16),
                                                       ),
                                                       boxShadow: [
-                                                        BoxShadow(color: isDark ? Colors.black38 : theme.accentColor.withAlpha(18), blurRadius: 6, offset: const Offset(0, 2)),
+                                                        BoxShadow(
+                                                          color: isDark ? Colors.black38 : theme.accentColor.withAlpha(18),
+                                                          blurRadius: 6,
+                                                          offset: const Offset(0, 2),
+                                                        ),
                                                       ],
                                                     ),
                                                     child: Column(
@@ -2086,24 +2442,45 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                             margin: const EdgeInsets.only(bottom: 6),
                                                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                                                             decoration: BoxDecoration(
-                                                              color: isDark ? Colors.black.withOpacity(0.24) : theme.accentColor.withOpacity(0.09),
+                                                              color: isDark
+                                                                  ? Colors.black.withOpacity(0.24)
+                                                                  : theme.accentColor.withOpacity(0.09),
                                                               borderRadius: BorderRadius.circular(8),
-                                                              border: Border(left: BorderSide(color: theme.accentOnSurface, width: 3)),
+                                                              border: Border(
+                                                                left: BorderSide(color: theme.accentOnSurface, width: 3),
+                                                              ),
                                                             ),
                                                             child: Column(
                                                               crossAxisAlignment: CrossAxisAlignment.start,
                                                               children: [
-                                                                Text((replyData['senderName'] ?? '').toString(),
-                                                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: theme.accentOnSurface)),
+                                                                Text(
+                                                                  (replyData['senderName'] ?? '').toString(),
+                                                                  style: TextStyle(
+                                                                    fontSize: 11,
+                                                                    fontWeight: FontWeight.bold,
+                                                                    color: theme.accentOnSurface,
+                                                                  ),
+                                                                ),
                                                                 const SizedBox(height: 2),
-                                                                Text(resolvedReplyText,
-                                                                    maxLines: 2,
-                                                                    overflow: TextOverflow.ellipsis,
-                                                                    style: GoogleFonts.notoSansBengali(fontSize: 12, color: metaTextColor)),
+                                                                Text(
+                                                                  resolvedReplyText,
+                                                                  maxLines: 2,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                  style: GoogleFonts.notoSansBengali(
+                                                                    fontSize: 12,
+                                                                    color: metaTextColor,
+                                                                  ),
+                                                                ),
                                                               ],
                                                             ),
                                                           ),
-                                                        _buildMessageContent(data, theme.accentColor, bubbleTextColor, metaTextColor, palette),
+                                                        _buildMessageContent(
+                                                          data,
+                                                          theme.accentColor,
+                                                          bubbleTextColor,
+                                                          metaTextColor,
+                                                          palette,
+                                                        ),
                                                         const SizedBox(height: 4),
                                                         Row(
                                                           mainAxisSize: MainAxisSize.min,
@@ -2112,15 +2489,32 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                             if (isEdited)
                                                               Padding(
                                                                 padding: const EdgeInsets.only(right: 5),
-                                                                child: Text('Edited', style: TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: metaTextColor)),
+                                                                child: Text(
+                                                                  'Edited',
+                                                                  style: TextStyle(
+                                                                    fontSize: 10,
+                                                                    fontStyle: FontStyle.italic,
+                                                                    color: metaTextColor,
+                                                                  ),
+                                                                ),
                                                               ),
                                                             Text(time, style: TextStyle(fontSize: 10, color: metaTextColor)),
                                                             if (isMe && !isCallMsg) ...[
                                                               const SizedBox(width: 4),
-                                                              Icon(isSeen ? Icons.done_all_rounded : Icons.check_rounded, size: 13, color: isSeen ? theme.accentOnSurface : metaTextColor),
+                                                              Icon(
+                                                                isSeen ? Icons.done_all_rounded : Icons.check_rounded,
+                                                                size: 13,
+                                                                color: isSeen ? theme.accentOnSurface : metaTextColor,
+                                                              ),
                                                               const SizedBox(width: 2),
-                                                              Text(isSeen ? 'Seen' : 'Sent',
-                                                                  style: TextStyle(fontSize: 10, fontWeight: isSeen ? FontWeight.bold : FontWeight.normal, color: isSeen ? theme.accentOnSurface : metaTextColor)),
+                                                              Text(
+                                                                isSeen ? 'Seen' : 'Sent',
+                                                                style: TextStyle(
+                                                                  fontSize: 10,
+                                                                  fontWeight: isSeen ? FontWeight.bold : FontWeight.normal,
+                                                                  color: isSeen ? theme.accentOnSurface : metaTextColor,
+                                                                ),
+                                                              ),
                                                             ],
                                                           ],
                                                         ),
@@ -2147,7 +2541,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               decoration: BoxDecoration(
                                 color: theme.receivedBubbleColor,
                                 border: Border.all(color: theme.receivedBubbleBorder, width: 1.0),
-                                borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomLeft: Radius.circular(4), bottomRight: Radius.circular(16)),
+                                borderRadius: const BorderRadius.only(
+                                  topLeft: Radius.circular(16),
+                                  topRight: Radius.circular(16),
+                                  bottomLeft: Radius.circular(4),
+                                  bottomRight: Radius.circular(16),
+                                ),
                               ),
                               child: _AnimatedWaitIndicator(color: theme.accentOnSurface),
                             ),
@@ -2155,7 +2554,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         StreamBuilder<QuerySnapshot>(
                           stream: _scheduledStream,
                           builder: (context, snap) {
-                            final docs = (snap.data?.docs ?? []).where((d) => ((d.data() as Map<String, dynamic>?)?['chatId'] ?? '') == _chatId).toList();
+                            final docs = (snap.data?.docs ?? [])
+                                .where((d) => ((d.data() as Map<String, dynamic>?)?['chatId'] ?? '') == _chatId)
+                                .toList();
                             if (docs.isEmpty) return const SizedBox.shrink();
                             return GestureDetector(
                               onTap: () => _openPendingScheduledList(docs, theme.accentColor, palette),
@@ -2168,8 +2569,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                     Icon(Icons.schedule_send_rounded, size: 16, color: theme.accentOnSurface),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: Text('${docs.length}টি শিডিউল মেসেজ অপেক্ষায় আছে (দেখতে ট্যাপ করুন)',
-                                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.primaryText)),
+                                      child: Text(
+                                        '${docs.length}টি শিডিউল মেসেজ অপেক্ষায় আছে (দেখতে ট্যাপ করুন)',
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.primaryText),
+                                      ),
                                     ),
                                     Icon(Icons.chevron_right, size: 18, color: theme.accentOnSurface),
                                   ],
@@ -2179,7 +2582,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           },
                         ),
                         Container(
-                          decoration: BoxDecoration(color: theme.inputBarBg, border: Border(top: BorderSide(color: theme.inputBorderColor, width: 1.0))),
+                          decoration: BoxDecoration(
+                            color: theme.inputBarBg,
+                            border: Border(top: BorderSide(color: theme.inputBorderColor, width: 1.0)),
+                          ),
                           child: SafeArea(
                             top: false,
                             child: Padding(
@@ -2202,11 +2608,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text('Replying to ${_replyingTo!['senderName']}',
-                                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: theme.accentOnSurface)),
+                                                Text(
+                                                  'Replying to ${_replyingTo!['senderName']}',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: theme.accentOnSurface,
+                                                  ),
+                                                ),
                                                 const SizedBox(height: 2),
-                                                Text(_normalizeSpaces((_replyingTo!['text'] ?? '').toString()),
-                                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.notoSansBengali(fontSize: 13, color: palette.secondaryText)),
+                                                Text(
+                                                  _normalizeSpaces((_replyingTo!['text'] ?? '').toString()),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: GoogleFonts.notoSansBengali(fontSize: 13, color: palette.secondaryText),
+                                                ),
                                               ],
                                             ),
                                           ),
@@ -2223,7 +2639,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   Row(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      IconButton(icon: Icon(Icons.attach_file, color: theme.accentOnSurface), onPressed: _isUploading ? null : _pickAndSendFile),
+                                      IconButton(
+                                        icon: Icon(Icons.attach_file, color: theme.accentOnSurface),
+                                        onPressed: _isUploading ? null : _pickAndSendFile,
+                                      ),
                                       Expanded(
                                         child: _NativeAndroidChatInput(
                                           key: const ValueKey('native_chat_input'),
@@ -2246,7 +2665,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                   height: 46,
                                                   decoration: BoxDecoration(
                                                     shape: BoxShape.circle,
-                                                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [theme.barEndColor, theme.barStartColor]),
+                                                    gradient: LinearGradient(
+                                                      begin: Alignment.topLeft,
+                                                      end: Alignment.bottomRight,
+                                                      colors: [theme.barEndColor, theme.barStartColor],
+                                                    ),
                                                   ),
                                                   child: IconButton(
                                                     icon: const Icon(Icons.send, color: Colors.white, size: 20),
@@ -2259,7 +2682,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                 key: ValueKey('quick_react_$quickReaction'),
                                                 behavior: HitTestBehavior.opaque,
                                                 onTap: () => _sendQuickReaction(quickReaction),
-                                                onLongPress: () => _openQuickReactionPicker(quickReaction, palette, theme.accentColor),
+                                                onLongPress: () =>
+                                                    _openQuickReactionPicker(quickReaction, palette, theme.accentColor),
                                                 child: Container(
                                                   width: 46,
                                                   height: 46,
@@ -2427,9 +2851,19 @@ class _QuickReactionPickerSheetState extends State<_QuickReactionPickerSheet> {
         child: Column(
           children: [
             const SizedBox(height: 10),
-            Container(width: 42, height: 4, decoration: BoxDecoration(color: widget.palette.secondaryText.withAlpha(110), borderRadius: BorderRadius.circular(10))),
+            Container(
+              width: 42,
+              height: 4,
+              decoration: BoxDecoration(
+                color: widget.palette.secondaryText.withAlpha(110),
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
             const SizedBox(height: 12),
-            Text('Quick Reaction নির্বাচন করুন', style: TextStyle(color: widget.palette.primaryText, fontSize: 16.5, fontWeight: FontWeight.bold)),
+            Text(
+              'Quick Reaction নির্বাচন করুন',
+              style: TextStyle(color: widget.palette.primaryText, fontSize: 16.5, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -2448,7 +2882,10 @@ class _QuickReactionPickerSheetState extends State<_QuickReactionPickerSheet> {
                         filled: true,
                         fillColor: widget.palette.inputBackground,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: widget.palette.cardBorder)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: widget.palette.cardBorder),
+                        ),
                       ),
                     ),
                   ),
@@ -2459,7 +2896,10 @@ class _QuickReactionPickerSheetState extends State<_QuickReactionPickerSheet> {
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
                       onTap: () => _keyboardFocus.requestFocus(),
-                      child: const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.keyboard_alt_rounded, color: Colors.white, size: 24)),
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Icon(Icons.keyboard_alt_rounded, color: Colors.white, size: 24),
+                      ),
                     ),
                   ),
                 ],
@@ -2489,8 +2929,14 @@ class _QuickReactionPickerSheetState extends State<_QuickReactionPickerSheet> {
                         children: [
                           Text(_cats[idx]['icon'].toString(), style: const TextStyle(fontSize: 16)),
                           const SizedBox(width: 6),
-                          Text(_cats[idx]['label'].toString(),
-                              style: TextStyle(color: widget.palette.primaryText, fontSize: 12, fontWeight: sel ? FontWeight.bold : FontWeight.w500)),
+                          Text(
+                            _cats[idx]['label'].toString(),
+                            style: TextStyle(
+                              color: widget.palette.primaryText,
+                              fontSize: 12,
+                              fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -2503,7 +2949,11 @@ class _QuickReactionPickerSheetState extends State<_QuickReactionPickerSheet> {
             Expanded(
               child: GridView.builder(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                ),
                 itemCount: emojis.length,
                 itemBuilder: (_, i) {
                   final emoji = emojis[i];
@@ -2536,7 +2986,13 @@ class _InAppMediaViewerScreen extends StatefulWidget {
   final Color accentColor;
   final Dio dio;
 
-  const _InAppMediaViewerScreen({required this.url, required this.fileName, required this.isVideo, required this.accentColor, required this.dio});
+  const _InAppMediaViewerScreen({
+    required this.url,
+    required this.fileName,
+    required this.isVideo,
+    required this.accentColor,
+    required this.dio,
+  });
 
   @override
   State<_InAppMediaViewerScreen> createState() => _InAppMediaViewerScreenState();
@@ -2590,7 +3046,8 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
       _isDownloading = true;
       _downloadProgress = 0.0;
     });
-    final safeTempName = 'viewer_${DateTime.now().millisecondsSinceEpoch}_${widget.fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
+    final safeTempName =
+        'viewer_${DateTime.now().millisecondsSinceEpoch}_${widget.fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
     final tempFile = File('${Directory.systemTemp.path}/$safeTempName');
     try {
       await widget.dio.download(
@@ -2601,22 +3058,36 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
           if (t > 0 && mounted) setState(() => _downloadProgress = r / t);
         },
       );
-      final saved = await _nativeChannel.invokeMethod<bool>('saveMediaFile', {'path': tempFile.path, 'fileName': widget.fileName, 'mediaType': widget.isVideo ? 'video' : 'image'});
+      final saved = await _nativeChannel.invokeMethod<bool>('saveMediaFile', {
+        'path': tempFile.path,
+        'fileName': widget.fileName,
+        'mediaType': widget.isVideo ? 'video' : 'image',
+      });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(saved == true ? (widget.isVideo ? 'ভিডিও গ্যালারিতে সেভ হয়েছে!' : 'ছবি গ্যালারিতে সেভ হয়েছে!') : 'সেভ করতে সমস্যা হয়েছে।'),
+        content: Text(
+          saved == true
+              ? (widget.isVideo ? 'ভিডিও গ্যালারিতে সেভ হয়েছে!' : 'ছবি গ্যালারিতে সেভ হয়েছে!')
+              : 'সেভ করতে সমস্যা হয়েছে।',
+        ),
         backgroundColor: saved == true ? const Color(0xFF2E7D32) : Colors.red.shade700,
       ));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ডাউনলোড ব্যর্থ হয়েছে: $e'), backgroundColor: Colors.red.shade700));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ডাউনলোড ব্যর্থ হয়েছে: $e'), backgroundColor: Colors.red.shade700),
+        );
+      }
     } finally {
       try {
         if (await tempFile.exists()) await tempFile.delete();
       } catch (_) {}
-      if (mounted) setState(() {
-        _isDownloading = false;
-        _downloadProgress = 0.0;
-      });
+      if (mounted) {
+        setState(() {
+          _isDownloading = false;
+          _downloadProgress = 0.0;
+        });
+      }
     }
   }
 
@@ -2625,28 +3096,51 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
     final vc = _videoController;
     final isPlaying = vc?.value.isPlaying == true;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.light, statusBarBrightness: Brightness.dark, systemNavigationBarColor: Colors.transparent, systemNavigationBarIconBrightness: Brightness.light),
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
           backgroundColor: Colors.black87,
           foregroundColor: Colors.white,
-          title: Text(widget.isVideo ? 'ভিডিও' : widget.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
+          title: Text(
+            widget.isVideo ? 'ভিডিও' : widget.fileName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15),
+          ),
           actions: [
             if (_isDownloading)
               Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Text(_downloadProgress > 0 ? '${(_downloadProgress * 100).toStringAsFixed(0)}%' : '...', style: const TextStyle(color: Colors.lightGreenAccent, fontWeight: FontWeight.bold)),
+                  child: Text(
+                    _downloadProgress > 0 ? '${(_downloadProgress * 100).toStringAsFixed(0)}%' : '...',
+                    style: const TextStyle(color: Colors.lightGreenAccent, fontWeight: FontWeight.bold),
+                  ),
                 ),
               )
             else
-              IconButton(icon: const Icon(Icons.download_rounded), tooltip: 'গ্যালারিতে সেভ করুন', onPressed: _downloadToGallery),
+              IconButton(
+                icon: const Icon(Icons.download_rounded),
+                tooltip: 'গ্যালারিতে সেভ করুন',
+                onPressed: _downloadToGallery,
+              ),
           ],
         ),
         body: Column(
           children: [
-            if (_isDownloading) LinearProgressIndicator(value: _downloadProgress > 0 ? _downloadProgress : null, color: widget.accentColor, minHeight: 3),
+            if (_isDownloading)
+              LinearProgressIndicator(
+                value: _downloadProgress > 0 ? _downloadProgress : null,
+                color: widget.accentColor,
+                minHeight: 3,
+              ),
             Expanded(
               child: Center(
                 child: widget.isVideo
@@ -2659,7 +3153,12 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
                           fit: BoxFit.contain,
                           loadingBuilder: (_, child, prog) => prog == null
                               ? child
-                              : CircularProgressIndicator(value: (prog.expectedTotalBytes ?? 0) > 0 ? prog.cumulativeBytesLoaded / prog.expectedTotalBytes! : null, color: widget.accentColor),
+                              : CircularProgressIndicator(
+                                  value: (prog.expectedTotalBytes ?? 0) > 0
+                                      ? prog.cumulativeBytesLoaded / prog.expectedTotalBytes!
+                                      : null,
+                                  color: widget.accentColor,
+                                ),
                           errorBuilder: (_, __, ___) => const Column(mainAxisSize: MainAxisSize.min, children: [
                             Icon(Icons.broken_image, color: Colors.white54, size: 54),
                             SizedBox(height: 8),
@@ -2682,7 +3181,12 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
         const SizedBox(height: 10),
         const Text('ভিডিও প্লে করা যায়নি', style: TextStyle(color: Colors.white70)),
         const SizedBox(height: 12),
-        ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.white), icon: const Icon(Icons.download_rounded), label: const Text('ডাউনলোড করে দেখুন'), onPressed: _downloadToGallery),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(backgroundColor: widget.accentColor, foregroundColor: Colors.white),
+          icon: const Icon(Icons.download_rounded),
+          label: const Text('ডাউনলোড করে দেখুন'),
+          onPressed: _downloadToGallery,
+        ),
       ]);
     }
     if (!_videoReady || vc == null) return CircularProgressIndicator(color: widget.accentColor);
@@ -2701,7 +3205,11 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
                   children: [
                     VideoPlayer(vc),
                     if (!isPlaying)
-                      Container(padding: const EdgeInsets.all(14), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 42)),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 42),
+                      ),
                   ],
                 ),
               ),
@@ -2716,12 +3224,30 @@ class _InAppMediaViewerScreenState extends State<_InAppMediaViewerScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                VideoProgressIndicator(vc, allowScrubbing: true, colors: VideoProgressColors(playedColor: widget.accentColor, bufferedColor: Colors.white30, backgroundColor: Colors.white12)),
+                VideoProgressIndicator(
+                  vc,
+                  allowScrubbing: true,
+                  colors: VideoProgressColors(
+                    playedColor: widget.accentColor,
+                    bufferedColor: Colors.white30,
+                    backgroundColor: Colors.white12,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    IconButton(icon: Icon(isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled, color: Colors.white, size: 30), onPressed: () => vc.value.isPlaying ? vc.pause() : vc.play()),
-                    Text('${_fmtDuration(vc.value.position)} / ${_fmtDuration(vc.value.duration)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    IconButton(
+                      icon: Icon(
+                        isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
+                        color: Colors.white,
+                        size: 30,
+                      ),
+                      onPressed: () => vc.value.isPlaying ? vc.pause() : vc.play(),
+                    ),
+                    Text(
+                      '${_fmtDuration(vc.value.position)} / ${_fmtDuration(vc.value.duration)}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
                     const Spacer(),
                     IconButton(
                       icon: Icon(_isMuted ? Icons.volume_off : Icons.volume_up, color: Colors.white),
@@ -2749,7 +3275,8 @@ class _AnimatedWaitIndicator extends StatefulWidget {
 }
 
 class _AnimatedWaitIndicatorState extends State<_AnimatedWaitIndicator> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  late final AnimationController _controller =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
 
   @override
   void dispose() {
@@ -2774,7 +3301,10 @@ class _AnimatedWaitIndicatorState extends State<_AnimatedWaitIndicator> with Sin
                   opacity: 0.35 + (0.65 * ((wave + 1) / 2)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 1),
-                    child: Text('.', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, height: 0.9, color: widget.color)),
+                    child: Text(
+                      '.',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, height: 0.9, color: widget.color),
+                    ),
                   ),
                 ),
               );
