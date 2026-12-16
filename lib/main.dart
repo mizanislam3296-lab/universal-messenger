@@ -16,6 +16,26 @@ import 'package:universal_messenger/theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
+void _prewarmFirestoreForMessage(RemoteMessage message) {
+  FirebaseFirestore.instance.enableNetwork().catchError((_) {});
+  final chatId = (message.data['chatId'] ?? '').toString().trim();
+  if (chatId.isNotEmpty) {
+    FirebaseFirestore.instance
+        .collection('chats')
+        .doc(chatId)
+        .collection('messages')
+        .orderBy('timestamp', descending: true)
+        .limit(15)
+        .get(const GetOptions(source: Source.server))
+        .catchError((_) => FirebaseFirestore.instance
+            .collection('chats')
+            .doc(chatId)
+            .collection('messages')
+            .limit(1)
+            .get());
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -26,23 +46,57 @@ void main() async {
     ),
   );
   await Firebase.initializeApp();
+
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+  );
+  // অ্যাপ ওপেন হওয়া মাত্রই Firestore কানেকশন সক্রিয় করুন
+  FirebaseFirestore.instance.enableNetwork().catchError((_) {});
+
   FirebaseMessaging.onBackgroundMessage(universalFcmBackgroundHandler);
   await FirebaseMessaging.instance.setForegroundNotificationPresentationOptions(
     alert: true,
     badge: true,
     sound: true,
   );
-  FirebaseFirestore.instance.settings = const Settings(
-    persistenceEnabled: true,
-    cacheSizeBytes: 50 * 1024 * 1024,
-  );
+
+  // নোটিফিকেশন আসার সাথে সাথে ব্যাকগ্রাউন্ডে মেসেজ ক্যাশে সিঙ্ক করুন
+  FirebaseMessaging.onMessage.listen(_prewarmFirestoreForMessage);
+  FirebaseMessaging.onMessageOpenedApp.listen(_prewarmFirestoreForMessage);
+
   await AppSettingsController.load();
   await NotificationAndPresenceService.rebuildNotificationChannels();
   runApp(const UniversalMessengerApp());
 }
 
-class UniversalMessengerApp extends StatelessWidget {
+class UniversalMessengerApp extends StatefulWidget {
   const UniversalMessengerApp({super.key});
+
+  @override
+  State<UniversalMessengerApp> createState() => _UniversalMessengerAppState();
+}
+
+class _UniversalMessengerAppState extends State<UniversalMessengerApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      FirebaseFirestore.instance.enableNetwork().catchError((_) {});
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
