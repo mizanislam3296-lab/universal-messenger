@@ -405,6 +405,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  Future<void> _warmUpAndSyncMessages() async {
+    try {
+      await FirebaseFirestore.instance.enableNetwork();
+      await FirebaseFirestore.instance
+          .collection('chats')
+          .doc(_chatId)
+          .collection('messages')
+          .orderBy('timestamp', descending: true)
+          .limit(15)
+          .get(const GetOptions(source: Source.server));
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
@@ -420,6 +433,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _chatId = '${ids[0]}_${ids[1]}';
     NotificationAndPresenceService.activeChatId = _chatId;
 
+    // চ্যাট স্ক্রিন ওপেন হওয়া মাত্র Firestore নেটওয়ার্ক জাগিয়ে তুলুন এবং মেসেজ স্ট্রিম সবার আগে চালু করুন
+    _warmUpAndSyncMessages();
+    _messagesStream = _buildMessagesStream();
+
     _receiverUserStream = FirebaseFirestore.instance.collection('users').doc(widget.receiverId).snapshots();
     _chatDocStream = FirebaseFirestore.instance.collection('chats').doc(_chatId).snapshots();
     _scheduledStream = FirebaseFirestore.instance
@@ -428,17 +445,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         .collection('scheduled_messages')
         .where('status', isEqualTo: 'pending')
         .snapshots();
-    _messagesStream = _buildMessagesStream();
 
     _scrollController.addListener(_onScroll);
-    _markAsRead();
-    ScheduledMessageService.checkAndSendDueMessages();
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyChatSystemUi());
+
+    // মেসেজ স্ট্রিমকে সর্বোচ্চ অগ্রাধিকার দিয়ে বাকি রাইট কাজগুলো একটু পর চালান
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      _markAsRead();
+      ScheduledMessageService.checkAndSendDueMessages();
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _applyChatSystemUi();
+    if (state == AppLifecycleState.resumed) {
+      _applyChatSystemUi();
+      _warmUpAndSyncMessages();
+      _markAsRead();
+    }
   }
 
   Stream<QuerySnapshot> _buildMessagesStream() => FirebaseFirestore.instance
@@ -447,7 +472,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       .collection('messages')
       .orderBy('timestamp', descending: true)
       .limit(_messageLimit)
-      .snapshots();
+      .snapshots(includeMetadataChanges: true);
 
   void _onScroll() {
     if (!_scrollController.hasClients || _isLoadingMore) return;
@@ -2231,7 +2256,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 );
                               }
 
-                              _markMessagesAsSeen(messages);
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) _markMessagesAsSeen(messages);
+                              });
 
                               final latestTexts = <String, String>{};
                               for (final mDoc in messages) {
