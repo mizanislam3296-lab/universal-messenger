@@ -433,8 +433,8 @@ class ScheduledMessageService {
 
 class AppSettingsController {
   static const MethodChannel _nativeChannel = MethodChannel('com.universal.messenger/icon');
-  static const Color defaultPrimaryColor = Color(0xFF0057FF);
-  static const Color defaultChatBgColor = Color(0xFFF4F8FF);
+  static const Color defaultPrimaryColor = Color(0xFF334155);
+  static const Color defaultChatBgColor = Color(0xFFE8ECEF);
 
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
   static final ValueNotifier<Color> appThemeColor = ValueNotifier(defaultPrimaryColor);
@@ -1337,7 +1337,7 @@ class NotificationAndPresenceService {
 
         final palette = AppTheme.of(context);
         final greenColor =
-            palette.isDark ? const Color(0xFF00E676) : const Color(0xFF16A34A);
+            palette.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
 
         return ValueListenableBuilder<int>(
           valueListenable: _presenceClockTick,
@@ -1359,7 +1359,10 @@ class NotificationAndPresenceService {
                       decoration: BoxDecoration(
                         color: const Color(0xFF22C55E),
                         shape: BoxShape.circle,
-                        border: Border.all(color: palette.cardBackground, width: 2),
+                        border: Border.all(
+                          color: palette.isDark ? const Color(0xFF0D1118) : Colors.white,
+                          width: 2,
+                        ),
                       ),
                     ),
                   )
@@ -1371,10 +1374,13 @@ class NotificationAndPresenceService {
                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                       decoration: BoxDecoration(
                         color: palette.isDark
-                            ? const Color(0xFF071324)
-                            : const Color(0xFFECFDF5),
+                            ? const Color(0xFF0D1118)
+                            : const Color(0xFFF0FDF4),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: palette.cardBackground, width: 1.5),
+                        border: Border.all(
+                          color: palette.isDark ? const Color(0xFF334155) : Colors.white,
+                          width: 1.5,
+                        ),
                       ),
                       child: Text(
                         shortAgo,
@@ -1584,9 +1590,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _openChatThemePicker() async {
     final colors = [
-      const Color(0xFFF4F8FF),
+      const Color(0xFFE8ECEF),
       const Color(0xFFECE5DD),
-      const Color(0xFF0057FF),
+      const Color(0xFF334155),
       const Color(0xFF0A192F),
       const Color(0xFF6A1B9A),
       const Color(0xFFE53935),
@@ -1625,7 +1631,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               width: double.infinity,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0057FF),
+                  backgroundColor: const Color(0xFF334155),
                   foregroundColor: Colors.white,
                 ),
                 icon: const Icon(Icons.image),
@@ -1694,7 +1700,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildAppIconTile({required String type, required String label, required String currentType, required Widget preview, required VoidCallback onTap}) {
     final selected = currentType == type;
-    const activeBorder = Color(0xFF0057FF);
+    final palette = AppTheme.of(context);
+    final activeBorder = palette.isDark ? const Color(0xFFE2E8F0) : palette.primaryBlue;
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -1711,7 +1718,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: ClipRRect(borderRadius: BorderRadius.circular(14), child: preview),
             ),
             const SizedBox(height: 6),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.bold : FontWeight.w500, color: selected ? activeBorder : null)),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                color: selected ? activeBorder : palette.primaryText,
+              ),
+            ),
           ],
         ),
       ),
@@ -1744,9 +1760,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         border: Border.all(color: palette.cardBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: palette.isDark
-                ? const Color(0xFF0055FF).withAlpha(36)
-                : const Color(0xFF0057FF).withAlpha(18),
+            color: Colors.black.withAlpha(palette.isDark ? 90 : 20),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -1767,6 +1781,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required AppPalette palette,
   }) {
     final selected = currentMode == targetMode;
+    final activeBg = palette.isDark ? const Color(0xFF475569) : palette.primaryBlue;
     return Expanded(
       child: GestureDetector(
         onTap: () async {
@@ -1783,10 +1798,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
           decoration: BoxDecoration(
-            color: selected ? palette.primaryBlue : palette.inputBackground,
+            color: selected ? activeBg : palette.inputBackground,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? palette.primaryBlue : palette.cardBorder,
+              color: selected ? activeBg : palette.cardBorder,
               width: 1.2,
             ),
           ),
@@ -1796,7 +1811,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Icon(
                 icon,
                 size: 20,
-                color: selected ? Colors.white : palette.primaryBlue,
+                color: selected ? Colors.white : palette.primaryText,
               ),
               const SizedBox(height: 5),
               Text(
@@ -1824,6 +1839,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (context, selectedMode, _) {
         final palette = AppTheme.of(context);
         final isDark = palette.isDark;
+        final accentColor = isDark ? const Color(0xFFE2E8F0) : palette.primaryBlue;
         final avatarProvider = _buildAvatarProvider(_photoUrl);
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -1835,43 +1851,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Settings',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: isDark ? Colors.white : palette.primaryText,
+                  color: palette.primaryText,
                 ),
               ),
-              foregroundColor: isDark ? Colors.white : palette.primaryBlue,
-              backgroundColor: isDark ? Colors.transparent : palette.appBar,
+              foregroundColor: palette.primaryText,
+              backgroundColor: palette.appBar,
               elevation: 0,
               systemOverlayStyle: AppTheme.overlayStyle(isDark),
-              bottom: isDark
-                  ? null
-                  : PreferredSize(
-                      preferredSize: const Size.fromHeight(1),
-                      child: Container(height: 1, color: palette.cardBorder),
-                    ),
-              flexibleSpace: isDark
-                  ? Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFF001C55),
-                            Color(0xFF0047B3),
-                            Color(0xFF0077FF),
-                          ],
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-            body: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [palette.background, palette.backgroundSecondary],
-                ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: palette.cardBorder),
               ),
+            ),
+            body: AppThemeBackground(
               child: Stack(
                 children: [
                   ListView(
@@ -1881,10 +1873,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         palette: palette,
                         child: ExpansionTile(
                           initiallyExpanded: false,
-                          iconColor: palette.primaryBlue,
-                          collapsedIconColor: palette.primaryBlue,
+                          iconColor: accentColor,
+                          collapsedIconColor: accentColor,
                           leading: CircleAvatar(
-                            backgroundColor: palette.primaryBlue,
+                            backgroundColor: isDark ? const Color(0xFF475569) : palette.primaryBlue,
                             backgroundImage: avatarProvider,
                             child: avatarProvider == null
                                 ? const Icon(Icons.person, color: Colors.white)
@@ -1903,17 +1895,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           children: [
                             ListTile(
-                              leading: Icon(Icons.edit, color: palette.primaryBlue),
+                              leading: Icon(Icons.edit, color: accentColor),
                               title: Text('Change name', style: TextStyle(color: palette.primaryText)),
                               onTap: _changeNameDialog,
                             ),
                             ListTile(
-                              leading: Icon(Icons.photo_camera, color: palette.primaryBlue),
+                              leading: Icon(Icons.photo_camera, color: accentColor),
                               title: Text('Change photo', style: TextStyle(color: palette.primaryText)),
                               onTap: _changeProfilePhoto,
                             ),
                             ListTile(
-                              leading: Icon(Icons.lock_reset, color: palette.primaryBlue),
+                              leading: Icon(Icons.lock_reset, color: accentColor),
                               title: Text('Change password', style: TextStyle(color: palette.primaryText)),
                               onTap: _changePasswordDialog,
                             ),
@@ -1936,7 +1928,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 children: [
                                   Icon(
                                     isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                                    color: palette.primaryBlue,
+                                    color: accentColor,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -2003,9 +1995,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _buildStyledCard(
                         palette: palette,
                         child: ExpansionTile(
-                          iconColor: palette.primaryBlue,
-                          collapsedIconColor: palette.primaryBlue,
-                          leading: Icon(Icons.color_lens, color: palette.primaryBlue),
+                          iconColor: accentColor,
+                          collapsedIconColor: accentColor,
+                          leading: Icon(Icons.color_lens, color: accentColor),
                           title: Text(
                             'Change Theme',
                             style: TextStyle(
@@ -2015,12 +2007,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           children: [
                             ListTile(
-                              leading: Icon(Icons.chat_bubble_outline, color: palette.primaryBlue),
+                              leading: Icon(Icons.chat_bubble_outline, color: accentColor),
                               title: Text('Chat Theme', style: TextStyle(color: palette.primaryText)),
                               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                                 ValueListenableBuilder<Color>(valueListenable: AppSettingsController.chatThemeColor, builder: (_, c, __) => CircleAvatar(radius: 10, backgroundColor: c)),
                                 const SizedBox(width: 6),
-                                Icon(Icons.chevron_right, color: palette.primaryBlue),
+                                Icon(Icons.chevron_right, color: accentColor),
                               ]),
                               onTap: _openChatThemePicker,
                             ),
@@ -2033,8 +2025,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           valueListenable: AppSettingsController.batteryOptimization,
                           builder: (context, isBatteryOpt, _) {
                             return SwitchListTile(
-                              activeColor: palette.primaryBlue,
-                              secondary: Icon(isBatteryOpt ? Icons.battery_saver : Icons.battery_std, color: palette.primaryBlue),
+                              activeColor: accentColor,
+                              secondary: Icon(isBatteryOpt ? Icons.battery_saver : Icons.battery_std, color: accentColor),
                               title: Text(
                                 'Battery Optimization',
                                 style: TextStyle(
@@ -2065,8 +2057,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           valueListenable: AppSettingsController.notificationsEnabled,
                           builder: (context, isNotifOn, _) {
                             return SwitchListTile(
-                              activeColor: palette.primaryBlue,
-                              secondary: Icon(isNotifOn ? Icons.notifications_active : Icons.notifications_off, color: palette.primaryBlue),
+                              activeColor: accentColor,
+                              secondary: Icon(isNotifOn ? Icons.notifications_active : Icons.notifications_off, color: accentColor),
                               title: Text(
                                 'Notification',
                                 style: TextStyle(
@@ -2111,7 +2103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('App Icon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: palette.primaryBlue)),
+                              Text('App Icon', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: palette.primaryText)),
                               const SizedBox(height: 4),
                               Text('ফোনের হোম স্ক্রিনের অ্যাপ লোগো ও নাম পরিবর্তন করুন', style: TextStyle(fontSize: 12, color: palette.secondaryText)),
                               const SizedBox(height: 14),
@@ -2130,7 +2122,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           preview: Container(
                                             decoration: const BoxDecoration(
                                               gradient: LinearGradient(
-                                                colors: [Color(0xFF1E90FF), Color(0xFF0057FF)],
+                                                colors: [Color(0xFF475569), Color(0xFF1E293B)],
                                                 begin: Alignment.topLeft,
                                                 end: Alignment.bottomRight,
                                               ),
@@ -2191,7 +2183,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           type: 'dark',
                                           label: 'Dark',
                                           currentType: currentType,
-                                          preview: Container(color: const Color(0xFF141A21), child: const Icon(Icons.forum_rounded, color: Color(0xFF1A8CFF), size: 30)),
+                                          preview: Container(color: const Color(0xFF141A21), child: const Icon(Icons.forum_rounded, color: Color(0xFFE2E8F0), size: 30)),
                                           onTap: () => _selectPresetIcon('dark', 'Dark'),
                                         ),
                                         const SizedBox(width: 8),
@@ -2229,10 +2221,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Center(
                         child: SecretHoldTrigger(
                           holdDuration: const Duration(seconds: 3),
-                          child: Padding(
+                          child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
-                              vertical: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.cardBackground,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: palette.cardBorder),
                             ),
                             child: Text(
                               'Developer By MIZAN',
@@ -2240,7 +2237,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 1.1,
-                                color: isDark ? Colors.white54 : palette.secondaryText,
+                                color: isDark ? Colors.white70 : palette.secondaryText,
                               ),
                             ),
                           ),
