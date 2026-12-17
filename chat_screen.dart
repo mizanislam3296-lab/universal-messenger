@@ -433,7 +433,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _chatId = '${ids[0]}_${ids[1]}';
     NotificationAndPresenceService.activeChatId = _chatId;
 
-    // চ্যাট স্ক্রিন ওপেন হওয়া মাত্র Firestore নেটওয়ার্ক জাগিয়ে তুলুন এবং মেসেজ স্ট্রিম সবার আগে চালু করুন
     _warmUpAndSyncMessages();
     _messagesStream = _buildMessagesStream();
 
@@ -449,7 +448,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyChatSystemUi());
 
-    // মেসেজ স্ট্রিমকে সর্বোচ্চ অগ্রাধিকার দিয়ে বাকি রাইট কাজগুলো একটু পর চালান
     Future.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) return;
       _markAsRead();
@@ -2075,7 +2073,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               return AnnotatedRegion<SystemUiOverlayStyle>(
                 value: _chatOverlayStyle(isDark),
                 child: Scaffold(
-                  backgroundColor: theme.bgTop,
+                  backgroundColor: Colors.transparent,
                   appBar: AppBar(
                     backgroundColor: theme.barStartColor,
                     foregroundColor: Colors.white,
@@ -2149,25 +2147,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       IconButton(icon: const Icon(Icons.videocam), onPressed: () => _startCall(true)),
                     ],
                   ),
-                  body: Container(
-                    decoration: hasChatBgImage
-                        ? BoxDecoration(
-                            image: DecorationImage(
-                              image: FileImage(File(chatImagePath)),
-                              fit: BoxFit.cover,
-                              colorFilter: ColorFilter.mode(
-                                Colors.black.withOpacity(isDark ? 0.35 : 0.12),
-                                BlendMode.darken,
-                              ),
-                            ),
-                          )
-                        : BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [theme.bgTop, theme.bgBottom],
-                            ),
-                          ),
+                  body: AppThemeBackground(
+                    overrideImagePath: hasChatBgImage ? chatImagePath : null,
                     child: Column(
                       children: [
                         if (_isUploading)
@@ -2243,7 +2224,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                                     decoration: BoxDecoration(
-                                      color: hasChatBgImage ? Colors.black54 : theme.receivedBubbleColor,
+                                      color: hasChatBgImage ? Colors.black54 : theme.receivedBubbleColor.withOpacity(0.85),
                                       borderRadius: BorderRadius.circular(14),
                                       border: hasChatBgImage ? null : Border.all(color: theme.receivedBubbleBorder),
                                     ),
@@ -2288,15 +2269,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                           decoration: BoxDecoration(
-                                            color: hasChatBgImage ? Colors.black45 : Colors.transparent,
+                                            color: hasChatBgImage ? Colors.black45 : Colors.black26,
                                             borderRadius: BorderRadius.circular(12),
                                           ),
                                           child: Text(
                                             _normalizeSpaces((data['text'] ?? '').toString()),
                                             textAlign: TextAlign.center,
-                                            style: TextStyle(
+                                            style: const TextStyle(
                                               fontSize: 12,
-                                              color: hasChatBgImage ? Colors.white70 : palette.secondaryText,
+                                              color: Colors.white70,
                                               fontWeight: FontWeight.w500,
                                             ),
                                           ),
