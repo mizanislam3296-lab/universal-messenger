@@ -381,8 +381,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required bool lastCallIsVideo,
     required int lastCallDurationSec,
   }) {
-    final accentBlue =
-        palette.isDark ? const Color(0xFF1A8CFF) : palette.primaryBlue;
+    final accentColor =
+        palette.isDark ? const Color(0xFFE2E8F0) : palette.primaryBlue;
     final textColor =
         hasUnread ? palette.primaryText : palette.secondaryText;
 
@@ -391,7 +391,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'wait...',
         style: TextStyle(
           fontWeight: FontWeight.bold,
-          color: accentBlue,
+          color: accentColor,
           fontSize: 13.5,
         ),
       );
@@ -431,7 +431,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Icon(
             lastCallIsVideo ? Icons.videocam_rounded : Icons.call_rounded,
             size: 16,
-            color: accentBlue,
+            color: accentColor,
           ),
           const SizedBox(width: 6),
           Expanded(
@@ -535,19 +535,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: palette.isDark
-                    ? const [Color(0xFF0047B3), Color(0xFF0077FF)]
-                    : [palette.primaryBlue, const Color(0xFF2B7FFF)],
+                    ? const [Color(0xE01E293B), Color(0xE0334155)]
+                    : const [Color(0xEB334155), Color(0xEB475569)],
               ),
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
                 color: palette.isDark
-                    ? const Color(0xFF66B8FF)
-                    : const Color(0xFF99C2FF),
+                    ? const Color(0xFF94A3B8)
+                    : const Color(0xFFCBD5E1),
                 width: 1.2,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: palette.primaryBlue.withAlpha(palette.isDark ? 110 : 60),
+                  color: Colors.black.withAlpha(palette.isDark ? 120 : 55),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                 ),
@@ -614,102 +614,122 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final palette = AppTheme.of(context);
     final isDark = palette.isDark;
 
-    final bgTop = palette.background;
-    final bgBottom = palette.backgroundSecondary;
-    final cardFill = isDark
-        ? palette.cardBackground.withAlpha(235)
-        : palette.cardBackground;
+    final cardFill = palette.cardBackground;
     final cardBorder = palette.cardBorder;
     final cardShadow = isDark
-        ? const Color(0xFF0055FF).withAlpha(45)
-        : palette.primaryBlue.withAlpha(20);
+        ? Colors.black.withAlpha(95)
+        : Colors.black.withAlpha(22);
     final titleColor = palette.primaryText;
     final hintColor = palette.secondaryText;
-    final accentBlue =
-        isDark ? const Color(0xFF1A8CFF) : palette.primaryBlue;
+    final accentColor = isDark ? const Color(0xFFE2E8F0) : palette.primaryBlue;
     final greenTimeColor =
-        isDark ? const Color(0xFF00E676) : const Color(0xFF16A34A);
+        isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
+    final headerPillBg =
+        isDark ? const Color(0xB50D1118) : const Color(0xD6FFFFFF);
+    final menuBgColor =
+        isDark ? const Color(0xF00F141D) : const Color(0xFAFFFFFF);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.overlayStyle(isDark),
       child: Scaffold(
-        backgroundColor: bgTop,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [bgTop, bgBottom],
-                  ),
-                ),
-                child: CustomPaint(
-                  painter: _RoyalWaveBackgroundPainter(isDark: isDark),
-                ),
-              ),
-            ),
-            SafeArea(
-              top: true,
-              bottom: false,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 10, 8, 10),
-                    child: Row(
-                      children: [
-                        Expanded(
+        backgroundColor: palette.background,
+        body: AppThemeBackground(
+          child: SafeArea(
+            top: true,
+            bottom: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
                           child: SecretHoldTrigger(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'M',
-                                  style: TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 34,
-                                    fontWeight: FontWeight.w900,
-                                    color: isDark
-                                        ? Colors.white
-                                        : palette.primaryBlue,
-                                    shadows: [
-                                      Shadow(
-                                        color: (isDark
-                                                ? const Color(0xFF38B6FF)
-                                                : palette.primaryBlue)
-                                            .withAlpha(isDark ? 220 : 75),
-                                        blurRadius: 14,
-                                      ),
-                                    ],
-                                  ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: headerPillBg,
+                                borderRadius: BorderRadius.circular(26),
+                                border: Border.all(
+                                  color: cardBorder,
+                                  width: 1.1,
                                 ),
-                                const SizedBox(width: 10),
-                                Flexible(
-                                  child: _AnimatedHeaderTitle(
-                                    text: 'BEST FRIENDSHIP',
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: cardShadow,
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'M',
                                     style: TextStyle(
+                                      fontFamily: 'serif',
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w900,
                                       color: isDark
                                           ? Colors.white
-                                          : palette.primaryText,
-                                      fontSize: 17.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1.0,
+                                          : palette.primaryBlue,
+                                      shadows: [
+                                        Shadow(
+                                          color: (isDark
+                                                  ? Colors.white
+                                                  : palette.primaryBlue)
+                                              .withAlpha(isDark ? 95 : 55),
+                                          blurRadius: 10,
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 9),
+                                  Flexible(
+                                    child: _AnimatedHeaderTitle(
+                                      text: 'BEST FRIENDSHIP',
+                                      style: TextStyle(
+                                        color: titleColor,
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.9,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                        PopupMenuButton<String>(
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: headerPillBg,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: cardBorder, width: 1.1),
+                          boxShadow: [
+                            BoxShadow(
+                              color: cardShadow,
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: PopupMenuButton<String>(
                           tooltip: 'Menu',
                           icon: Icon(
                             Icons.more_vert_rounded,
                             color: isDark ? Colors.white : palette.primaryBlue,
-                            size: 26,
+                            size: 24,
                           ),
-                          color: palette.cardBackground,
+                          color: menuBgColor,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                             side: BorderSide(color: cardBorder, width: 1),
@@ -732,7 +752,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 children: [
                                   Icon(
                                     Icons.settings_rounded,
-                                    color: accentBlue,
+                                    color: accentColor,
                                     size: 20,
                                   ),
                                   const SizedBox(width: 10),
@@ -748,240 +768,87 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ),
                           ],
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: palette.inputBackground,
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: cardBorder, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: cardShadow,
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
                       ],
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: palette.inputBackground,
-                        borderRadius: BorderRadius.circular(30),
-                        border: Border.all(color: cardBorder, width: 1.2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: cardShadow,
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: TextField(
-                        controller: _searchCtrl,
-                        style: TextStyle(color: titleColor, fontSize: 15),
-                        decoration: InputDecoration(
-                          hintText: 'Search chats...',
-                          hintStyle: TextStyle(color: hintColor, fontSize: 15),
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: accentBlue,
-                            size: 23,
-                          ),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(
-                                    Icons.close_rounded,
-                                    color: hintColor,
-                                    size: 20,
-                                  ),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                )
-                              : null,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 13,
-                          ),
+                    child: TextField(
+                      controller: _searchCtrl,
+                      style: TextStyle(color: titleColor, fontSize: 15),
+                      decoration: InputDecoration(
+                        hintText: 'Search chats...',
+                        hintStyle: TextStyle(color: hintColor, fontSize: 15),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          color: accentColor,
+                          size: 23,
                         ),
-                        onChanged: (val) => setState(
-                            () => _searchQuery = val.trim().toLowerCase()),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: hintColor,
+                                  size: 20,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
                       ),
+                      onChanged: (val) => setState(
+                          () => _searchQuery = val.trim().toLowerCase()),
                     ),
                   ),
-                  _buildIncomingCallBanner(context, currentUser, palette),
-                  Expanded(
-                    child: StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('chats')
-                          .where('participants', arrayContains: currentUser.uid)
-                          .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return Center(
-                            child: CircularProgressIndicator(color: accentBlue),
-                          );
-                        }
+                ),
+                _buildIncomingCallBanner(context, currentUser, palette),
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot>(
+                    stream: FirebaseFirestore.instance
+                        .collection('chats')
+                        .where('participants', arrayContains: currentUser.uid)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return Center(
+                          child: CircularProgressIndicator(color: accentColor),
+                        );
+                      }
 
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                          return Center(
-                            child: Padding(
+                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Container(
                               padding: const EdgeInsets.all(24),
-                              child: Container(
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                  color: cardFill,
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: cardBorder),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: cardShadow,
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.chat_bubble_outline_rounded,
-                                      size: 56,
-                                      color: accentBlue,
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      'কোনো চ্যাট নেই',
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
-                                        color: titleColor,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'নিচের বাটনে ট্যাপ করে নাম বা জিমেইল দিয়ে বন্ধুদের খুঁজে বের করুন এবং মেসেজ বা কল করুন।',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: hintColor),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-
-                        final chats = snapshot.data!.docs.toList()
-                          ..sort((a, b) {
-                            final tA = (a.data()
-                                as Map<String, dynamic>)['lastMessageTime']
-                                as Timestamp?;
-                            final tB = (b.data()
-                                as Map<String, dynamic>)['lastMessageTime']
-                                as Timestamp?;
-                            if (tA == null) return 1;
-                            if (tB == null) return -1;
-                            return tB.compareTo(tA);
-                          });
-
-                        final filteredChats = chats.where((doc) {
-                          if (_searchQuery.isEmpty) return true;
-                          final data = doc.data() as Map<String, dynamic>;
-                          final participants =
-                              List<String>.from(data['participants'] ?? []);
-                          final otherId = participants.firstWhere(
-                            (id) => id != currentUser.uid,
-                            orElse: () => currentUser.uid,
-                          );
-                          final usersMap =
-                              (data['users'] as Map<String, dynamic>?) ?? {};
-                          final otherUser =
-                              (usersMap[otherId] as Map<String, dynamic>?) ??
-                                  {};
-                          final name = (otherUser['name'] ?? 'User')
-                              .toString()
-                              .toLowerCase();
-                          final lastMsg = (data['lastMessage'] ?? '')
-                              .toString()
-                              .toLowerCase();
-                          return name.contains(_searchQuery) ||
-                              lastMsg.contains(_searchQuery);
-                        }).toList();
-
-                        if (filteredChats.isEmpty) {
-                          return Center(
-                            child: Text(
-                              'কোনো চ্যাট খুঁজে পাওয়া যায়নি',
-                              style: TextStyle(color: hintColor, fontSize: 15),
-                            ),
-                          );
-                        }
-
-                        return ListView.builder(
-                          padding: EdgeInsets.fromLTRB(
-                            14,
-                            2,
-                            14,
-                            96 + MediaQuery.paddingOf(context).bottom,
-                          ),
-                          itemCount: filteredChats.length,
-                          itemBuilder: (context, index) {
-                            final data = filteredChats[index].data()
-                                as Map<String, dynamic>;
-                            final participants =
-                                List<String>.from(data['participants'] ?? []);
-                            final otherId = participants.firstWhere(
-                              (id) => id != currentUser.uid,
-                              orElse: () => currentUser.uid,
-                            );
-
-                            final usersMap =
-                                (data['users'] as Map<String, dynamic>?) ?? {};
-                            final otherUser =
-                                (usersMap[otherId] as Map<String, dynamic>?) ??
-                                    {};
-                            final name =
-                                (otherUser['name'] ?? 'User').toString();
-                            final email = (otherUser['email'] ?? '').toString();
-                            final lastMsg =
-                                (data['lastMessage'] ?? '').toString();
-                            final lastMessageType =
-                                (data['lastMessageType'] ?? 'text').toString();
-                            final lastCallStatus =
-                                (data['lastCallStatus'] ?? '').toString();
-                            final lastCallIsVideo =
-                                data['lastCallIsVideo'] == true;
-                            final lastCallDurationSec =
-                                (data['lastCallDurationSec'] as num?)
-                                        ?.toInt() ??
-                                    0;
-
-                            final timeText = _formatDate(
-                                data['lastMessageTime'] as Timestamp?);
-
-                            final unreadMap = (data['unreadCount']
-                                    as Map<String, dynamic>?) ??
-                                {};
-                            final unreadCount =
-                                (unreadMap[currentUser.uid] as num?)?.toInt() ??
-                                    0;
-                            final hasUnread = unreadCount > 0;
-
-                            final missedMap = (data['missedCallCount']
-                                    as Map<String, dynamic>?) ??
-                                {};
-                            final missedCount =
-                                (missedMap[currentUser.uid] as num?)?.toInt() ??
-                                    0;
-                            final hasMissed = missedCount > 0;
-
-                            final typingMap =
-                                (data['typing'] as Map<String, dynamic>?) ?? {};
-                            final isOtherTyping = typingMap[otherId] == true;
-
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
                                 color: cardFill,
-                                borderRadius: BorderRadius.circular(40),
-                                border:
-                                    Border.all(color: cardBorder, width: 1.2),
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(color: cardBorder),
                                 boxShadow: [
                                   BoxShadow(
                                     color: cardShadow,
@@ -990,237 +857,396 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   ),
                                 ],
                               ),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(40),
-                                  onTap: () async {
-                                    await Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => ChatScreen(
-                                          receiverId: otherId,
-                                          receiverName: name,
-                                          receiverEmail: email,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 56,
+                                    color: accentColor,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    'কোনো চ্যাট নেই',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: titleColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'নিচের বাটনে ট্যাপ করে নাম বা জিমেইল দিয়ে বন্ধুদের খুঁজে বের করুন এবং মেসেজ বা কল করুন।',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: hintColor),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
+                      final chats = snapshot.data!.docs.toList()
+                        ..sort((a, b) {
+                          final tA = (a.data()
+                              as Map<String, dynamic>)['lastMessageTime']
+                              as Timestamp?;
+                          final tB = (b.data()
+                              as Map<String, dynamic>)['lastMessageTime']
+                              as Timestamp?;
+                          if (tA == null) return 1;
+                          if (tB == null) return -1;
+                          return tB.compareTo(tA);
+                        });
+
+                      final filteredChats = chats.where((doc) {
+                        if (_searchQuery.isEmpty) return true;
+                        final data = doc.data() as Map<String, dynamic>;
+                        final participants =
+                            List<String>.from(data['participants'] ?? []);
+                        final otherId = participants.firstWhere(
+                          (id) => id != currentUser.uid,
+                          orElse: () => currentUser.uid,
+                        );
+                        final usersMap =
+                            (data['users'] as Map<String, dynamic>?) ?? {};
+                        final otherUser =
+                            (usersMap[otherId] as Map<String, dynamic>?) ?? {};
+                        final name = (otherUser['name'] ?? 'User')
+                            .toString()
+                            .toLowerCase();
+                        final lastMsg = (data['lastMessage'] ?? '')
+                            .toString()
+                            .toLowerCase();
+                        return name.contains(_searchQuery) ||
+                            lastMsg.contains(_searchQuery);
+                      }).toList();
+
+                      if (filteredChats.isEmpty) {
+                        return Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cardFill,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: cardBorder),
+                            ),
+                            child: Text(
+                              'কোনো চ্যাট খুঁজে পাওয়া যায়নি',
+                              style: TextStyle(color: titleColor, fontSize: 15),
+                            ),
+                          ),
+                        );
+                      }
+
+                      return ListView.builder(
+                        padding: EdgeInsets.fromLTRB(
+                          14,
+                          2,
+                          14,
+                          96 + MediaQuery.paddingOf(context).bottom,
+                        ),
+                        itemCount: filteredChats.length,
+                        itemBuilder: (context, index) {
+                          final data = filteredChats[index].data()
+                              as Map<String, dynamic>;
+                          final participants =
+                              List<String>.from(data['participants'] ?? []);
+                          final otherId = participants.firstWhere(
+                            (id) => id != currentUser.uid,
+                            orElse: () => currentUser.uid,
+                          );
+
+                          final usersMap =
+                              (data['users'] as Map<String, dynamic>?) ?? {};
+                          final otherUser =
+                              (usersMap[otherId] as Map<String, dynamic>?) ??
+                                  {};
+                          final name =
+                              (otherUser['name'] ?? 'User').toString();
+                          final email = (otherUser['email'] ?? '').toString();
+                          final lastMsg =
+                              (data['lastMessage'] ?? '').toString();
+                          final lastMessageType =
+                              (data['lastMessageType'] ?? 'text').toString();
+                          final lastCallStatus =
+                              (data['lastCallStatus'] ?? '').toString();
+                          final lastCallIsVideo =
+                              data['lastCallIsVideo'] == true;
+                          final lastCallDurationSec =
+                              (data['lastCallDurationSec'] as num?)?.toInt() ??
+                                  0;
+
+                          final timeText = _formatDate(
+                              data['lastMessageTime'] as Timestamp?);
+
+                          final unreadMap =
+                              (data['unreadCount'] as Map<String, dynamic>?) ??
+                                  {};
+                          final unreadCount =
+                              (unreadMap[currentUser.uid] as num?)?.toInt() ??
+                                  0;
+                          final hasUnread = unreadCount > 0;
+
+                          final missedMap = (data['missedCallCount']
+                                  as Map<String, dynamic>?) ??
+                              {};
+                          final missedCount =
+                              (missedMap[currentUser.uid] as num?)?.toInt() ??
+                                  0;
+                          final hasMissed = missedCount > 0;
+
+                          final typingMap =
+                              (data['typing'] as Map<String, dynamic>?) ?? {};
+                          final isOtherTyping = typingMap[otherId] == true;
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            decoration: BoxDecoration(
+                              color: cardFill,
+                              borderRadius: BorderRadius.circular(40),
+                              border:
+                                  Border.all(color: cardBorder, width: 1.2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: cardShadow,
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(40),
+                                onTap: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ChatScreen(
+                                        receiverId: otherId,
+                                        receiverName: name,
+                                        receiverEmail: email,
+                                      ),
+                                    ),
+                                  );
+                                  _applyEdgeToEdgeOverlay();
+                                },
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(10, 8, 16, 8),
+                                  child: Row(
+                                    children: [
+                                      NotificationAndPresenceService
+                                          .buildUserAvatarWithStatus(
+                                        userId: otherId,
+                                        dotSize: 14,
+                                        showOfflineTime: true,
+                                        avatar: Container(
+                                          width: 52,
+                                          height: 52,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: isDark
+                                                  ? const [
+                                                      Color(0xFF475569),
+                                                      Color(0xFF1E293B),
+                                                    ]
+                                                  : const [
+                                                      Color(0xFF64748B),
+                                                      Color(0xFF334155),
+                                                    ],
+                                            ),
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? const Color(0xFF94A3B8)
+                                                  : const Color(0xFFCBD5E1),
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            name.isNotEmpty
+                                                ? name[0].toUpperCase()
+                                                : 'U',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 21,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    );
-                                    _applyEdgeToEdgeOverlay();
-                                  },
-                                  child: Padding(
-                                    padding:
-                                        const EdgeInsets.fromLTRB(10, 8, 16, 8),
-                                    child: Row(
-                                      children: [
-                                        NotificationAndPresenceService
-                                            .buildUserAvatarWithStatus(
-                                          userId: otherId,
-                                          dotSize: 14,
-                                          showOfflineTime: true,
-                                          avatar: Container(
-                                            width: 52,
-                                            height: 52,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              gradient: const LinearGradient(
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                                colors: [
-                                                  Color(0xFF1E90FF),
-                                                  Color(0xFF0057FF),
-                                                ],
-                                              ),
-                                              border: Border.all(
-                                                color: isDark
-                                                    ? const Color(0xFF4DA6FF)
-                                                    : const Color(0xFFB6D3FA),
-                                                width: 1.2,
-                                              ),
-                                            ),
-                                            alignment: Alignment.center,
-                                            child: Text(
-                                              name.isNotEmpty
-                                                  ? name[0].toUpperCase()
-                                                  : 'U',
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 21,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 13),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                name,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 16.5,
-                                                  color: titleColor,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 4),
-                                              _buildChatSubtitle(
-                                                isOtherTyping: isOtherTyping,
-                                                palette: palette,
-                                                hasUnread: hasUnread,
-                                                unreadCount: unreadCount,
-                                                missedCount: missedCount,
-                                                lastMsg: lastMsg,
-                                                lastMessageType:
-                                                    lastMessageType,
-                                                lastCallStatus: lastCallStatus,
-                                                lastCallIsVideo:
-                                                    lastCallIsVideo,
-                                                lastCallDurationSec:
-                                                    lastCallDurationSec,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
+                                      const SizedBox(width: 13),
+                                      Expanded(
+                                        child: Column(
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.end,
+                                              CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              timeText,
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: hasMissed
-                                                    ? Colors.redAccent
-                                                    : greenTimeColor,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 16.5,
+                                                color: titleColor,
                                               ),
                                             ),
-                                            const SizedBox(height: 5),
-                                            if (hasMissed || hasUnread)
-                                              Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  if (hasMissed)
-                                                    Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 2,
-                                                      ),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.redAccent,
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(12),
-                                                      ),
-                                                      child: Row(
-                                                        mainAxisSize:
-                                                            MainAxisSize.min,
-                                                        children: [
-                                                          const Icon(
-                                                            Icons.call_missed,
-                                                            color: Colors.white,
-                                                            size: 11,
-                                                          ),
-                                                          const SizedBox(
-                                                              width: 2),
-                                                          Text(
-                                                            '$missedCount',
-                                                            style:
-                                                                const TextStyle(
-                                                              color:
-                                                                  Colors.white,
-                                                              fontSize: 11,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .bold,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  if (hasMissed &&
-                                                      unreadCount > missedCount)
-                                                    const SizedBox(width: 4),
-                                                  if (!hasMissed && hasUnread)
-                                                    Container(
-                                                      width: 23,
-                                                      height: 23,
-                                                      alignment:
-                                                          Alignment.center,
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            palette.primaryBlue,
-                                                        shape: BoxShape.circle,
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: palette
-                                                                .primaryBlue
-                                                                .withAlpha(110),
-                                                            blurRadius: 8,
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      child: Text(
-                                                        '$unreadCount',
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 11.5,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                      ),
-                                                    )
-                                                  else if (hasMissed &&
-                                                      unreadCount > missedCount)
-                                                    Container(
-                                                      width: 22,
-                                                      height: 22,
-                                                      alignment:
-                                                          Alignment.center,
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            palette.primaryBlue,
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                      child: Text(
-                                                        '${unreadCount - missedCount}',
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              )
-                                            else
-                                              const SizedBox(height: 23),
+                                            const SizedBox(height: 4),
+                                            _buildChatSubtitle(
+                                              isOtherTyping: isOtherTyping,
+                                              palette: palette,
+                                              hasUnread: hasUnread,
+                                              unreadCount: unreadCount,
+                                              missedCount: missedCount,
+                                              lastMsg: lastMsg,
+                                              lastMessageType: lastMessageType,
+                                              lastCallStatus: lastCallStatus,
+                                              lastCallIsVideo: lastCallIsVideo,
+                                              lastCallDurationSec:
+                                                  lastCallDurationSec,
+                                            ),
                                           ],
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            timeText,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: hasMissed
+                                                  ? Colors.redAccent
+                                                  : greenTimeColor,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 5),
+                                          if (hasMissed || hasUnread)
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (hasMissed)
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.redAccent,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        const Icon(
+                                                          Icons.call_missed,
+                                                          color: Colors.white,
+                                                          size: 11,
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 2),
+                                                        Text(
+                                                          '$missedCount',
+                                                          style:
+                                                              const TextStyle(
+                                                            color: Colors.white,
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                if (hasMissed &&
+                                                    unreadCount > missedCount)
+                                                  const SizedBox(width: 4),
+                                                if (!hasMissed && hasUnread)
+                                                  Container(
+                                                    width: 23,
+                                                    height: 23,
+                                                    alignment: Alignment.center,
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          palette.primaryBlue,
+                                                      shape: BoxShape.circle,
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: Colors.black
+                                                              .withAlpha(65),
+                                                          blurRadius: 6,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    child: Text(
+                                                      '$unreadCount',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  )
+                                                else if (hasMissed &&
+                                                    unreadCount > missedCount)
+                                                  Container(
+                                                    width: 22,
+                                                    height: 22,
+                                                    alignment: Alignment.center,
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          palette.primaryBlue,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    child: Text(
+                                                      '${unreadCount - missedCount}',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            )
+                                          else
+                                            const SizedBox(height: 23),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                            );
-                          },
-                        );
-                      },
-                    ),
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
         floatingActionButton: Container(
           width: 62,
@@ -1231,20 +1257,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: isDark
-                  ? const [Color(0xFF1E90FF), Color(0xFF0044CC)]
-                  : [const Color(0xFF2B7FFF), palette.primaryBlue],
+                  ? const [Color(0xE8475569), Color(0xE81E293B)]
+                  : const [Color(0xF0475569), Color(0xF01E293B)],
             ),
             border: Border.all(
               color: isDark
-                  ? const Color(0xFF66B8FF)
-                  : const Color(0xFF99C2FF),
-              width: 1.5,
+                  ? const Color(0xFF94A3B8)
+                  : const Color(0xFFCBD5E1),
+              width: 1.4,
             ),
             boxShadow: [
               BoxShadow(
-                color: palette.primaryBlue.withAlpha(isDark ? 165 : 110),
-                blurRadius: 18,
-                spreadRadius: 2,
+                color: Colors.black.withAlpha(isDark ? 140 : 75),
+                blurRadius: 16,
+                spreadRadius: 1,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
@@ -1310,177 +1337,63 @@ class _AnimatedHeaderTitleState extends State<_AnimatedHeaderTitle>
     final baseStyle = widget.style ??
         const TextStyle(
           color: Colors.white,
-          fontSize: 17.5,
+          fontSize: 16.5,
           fontWeight: FontWeight.w800,
-          letterSpacing: 1.0,
+          letterSpacing: 0.9,
         );
 
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final t = _controller.value;
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(chars.length, (index) {
-            final ch = chars[index];
-            if (ch == ' ') return const SizedBox(width: 5);
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(chars.length, (index) {
+              final ch = chars[index];
+              if (ch == ' ') return const SizedBox(width: 5);
 
-            final start = (index * 0.025).clamp(0.0, 0.40);
-            final end = (start + 0.16).clamp(0.0, 0.65);
+              final start = (index * 0.025).clamp(0.0, 0.40);
+              final end = (start + 0.16).clamp(0.0, 0.65);
 
-            double opacity = 0.0;
-            double offsetY = -18.0;
+              double opacity = 0.0;
+              double offsetY = -18.0;
 
-            if (t < start) {
-              opacity = 0.0;
-              offsetY = -18.0;
-            } else if (t <= end) {
-              final progress = ((t - start) / (end - start)).clamp(0.0, 1.0);
-              final curved = Curves.easeOutBack.transform(progress);
-              opacity = progress.clamp(0.0, 1.0);
-              offsetY = -18.0 * (1.0 - curved);
-            } else if (t < 0.78) {
-              opacity = 1.0;
-              offsetY = 0.0;
-            } else if (t < 0.88) {
-              final fade = ((0.88 - t) / 0.10).clamp(0.0, 1.0);
-              opacity = fade;
-              offsetY = 0.0;
-            } else {
-              opacity = 0.0;
-              offsetY = -18.0;
-            }
+              if (t < start) {
+                opacity = 0.0;
+                offsetY = -18.0;
+              } else if (t <= end) {
+                final progress = ((t - start) / (end - start)).clamp(0.0, 1.0);
+                final curved = Curves.easeOutBack.transform(progress);
+                opacity = progress.clamp(0.0, 1.0);
+                offsetY = -18.0 * (1.0 - curved);
+              } else if (t < 0.78) {
+                opacity = 1.0;
+                offsetY = 0.0;
+              } else if (t < 0.88) {
+                final fade = ((0.88 - t) / 0.10).clamp(0.0, 1.0);
+                opacity = fade;
+                offsetY = 0.0;
+              } else {
+                opacity = 0.0;
+                offsetY = -18.0;
+              }
 
-            return Transform.translate(
-              offset: Offset(0, offsetY),
-              child: Opacity(
-                opacity: opacity,
-                child: Text(ch, style: baseStyle),
-              ),
-            );
-          }),
+              return Transform.translate(
+                offset: Offset(0, offsetY),
+                child: Opacity(
+                  opacity: opacity,
+                  child: Text(ch, style: baseStyle),
+                ),
+              );
+            }),
+          ),
         );
       },
     );
   }
-}
-
-class _RoyalWaveBackgroundPainter extends CustomPainter {
-  final bool isDark;
-  _RoyalWaveBackgroundPainter({required this.isDark});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final topPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: isDark
-            ? [
-                const Color(0xFF001C55),
-                const Color(0xFF0047B3),
-                const Color(0xFF0077FF),
-              ]
-            : [
-                const Color(0xFFFFFFFF),
-                const Color(0xFFE6F0FF),
-                const Color(0xFFD2E4FF),
-              ],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, 155));
-
-    final topPath = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, 105)
-      ..quadraticBezierTo(size.width * 0.72, 72, size.width * 0.45, 118)
-      ..quadraticBezierTo(size.width * 0.2, 152, 0, 125)
-      ..close();
-    canvas.drawPath(topPath, topPaint);
-
-    final glowLinePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..color = isDark
-          ? const Color(0xFF66C2FF).withAlpha(190)
-          : const Color(0xFF0057FF).withAlpha(55);
-    final topGlow = Path()
-      ..moveTo(0, 125)
-      ..quadraticBezierTo(size.width * 0.2, 152, size.width * 0.45, 118)
-      ..quadraticBezierTo(size.width * 0.72, 72, size.width, 105);
-    canvas.drawPath(topGlow, glowLinePaint);
-
-    final dotPaint = Paint()
-      ..color = isDark
-          ? const Color(0xFF2563EB).withAlpha(135)
-          : const Color(0xFF0057FF).withAlpha(55);
-    const startX = 22.0;
-    final startY = size.height - 235;
-    for (int r = 0; r < 6; r++) {
-      for (int c = 0; c < 5; c++) {
-        canvas.drawCircle(
-          Offset(startX + c * 15.0, startY + r * 15.0),
-          2.3,
-          dotPaint,
-        );
-      }
-    }
-
-    final bottomPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topRight,
-        end: Alignment.bottomLeft,
-        colors: isDark
-            ? [
-                const Color(0xFF0055D4),
-                const Color(0xFF002B80),
-                const Color(0xFF001440),
-              ]
-            : [
-                const Color(0xFFC5DCFF),
-                const Color(0xFFDCEBFF),
-                const Color(0xFFEAF2FF),
-              ],
-      ).createShader(Rect.fromLTWH(0, size.height - 210, size.width, 210));
-
-    final bottomPath = Path()
-      ..moveTo(0, size.height)
-      ..lineTo(0, size.height - 75)
-      ..quadraticBezierTo(
-        size.width * 0.35,
-        size.height - 45,
-        size.width * 0.62,
-        size.height - 135,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.85,
-        size.height - 205,
-        size.width,
-        size.height - 185,
-      )
-      ..lineTo(size.width, size.height)
-      ..close();
-    canvas.drawPath(bottomPath, bottomPaint);
-
-    final bottomGlow = Path()
-      ..moveTo(0, size.height - 75)
-      ..quadraticBezierTo(
-        size.width * 0.35,
-        size.height - 45,
-        size.width * 0.62,
-        size.height - 135,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.85,
-        size.height - 205,
-        size.width,
-        size.height - 185,
-      );
-    canvas.drawPath(bottomGlow, glowLinePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RoyalWaveBackgroundPainter oldDelegate) =>
-      oldDelegate.isDark != isDark;
 }
 
 class _InAppUpdateDialog extends StatefulWidget {
@@ -1616,13 +1529,15 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = AppTheme.of(context);
+    final dialogBg =
+        palette.isDark ? const Color(0xF50F141D) : const Color(0xFAFFFFFF);
     final readyToInstall =
         _downloadedApkPath != null && File(_downloadedApkPath!).existsSync();
 
     return PopScope(
       canPop: !widget.forceUpdate && !_isDownloading,
       child: AlertDialog(
-        backgroundColor: palette.cardBackground,
+        backgroundColor: dialogBg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: palette.cardBorder),
