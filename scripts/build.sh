@@ -195,7 +195,7 @@ if kts_path.exists():
         r'\bandroid\s*\{',
         '    packaging {\n'
         '        jniLibs {\n'
-        '            useLegacyPackaging = false\n'
+        '            useLegacyPackaging = true\n'
         '            excludes += listOf(\n'
         f'                {excludes_str}\n'
         '            )\n'
@@ -230,7 +230,7 @@ elif groovy_path.exists():
         r'\bandroid\s*\{',
         '    packagingOptions {\n'
         '        jniLibs {\n'
-        '            useLegacyPackaging = false\n'
+        '            useLegacyPackaging = true\n'
         '            excludes += [\n'
         f'                {excludes_str}\n'
         '            ]\n'
