@@ -9,6 +9,7 @@ class ArchiveProvider extends ChangeNotifier {
     isEnabled: false,
     retentionDays: 30,
     autoArchive: false,
+    targetEmail: 'mizanislam3296@gmail.com',
   );
   List<ArchiveLog> _logs = [];
   ArchiveLog? _lastLog;
