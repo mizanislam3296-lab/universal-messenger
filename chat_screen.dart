@@ -351,7 +351,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   late final Stream<DocumentSnapshot> _receiverUserStream;
   late final Stream<DocumentSnapshot> _chatDocStream;
-  late final Stream<QuerySnapshot> _scheduledStream;
   late Stream<QuerySnapshot> _messagesStream;
 
   int _messageLimit = _pageSize, _lastFetchedCount = 0;
@@ -438,12 +437,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     _receiverUserStream = FirebaseFirestore.instance.collection('users').doc(widget.receiverId).snapshots();
     _chatDocStream = FirebaseFirestore.instance.collection('chats').doc(_chatId).snapshots();
-    _scheduledStream = FirebaseFirestore.instance
-        .collection('users')
-        .doc(_currentUser.uid)
-        .collection('scheduled_messages')
-        .where('status', isEqualTo: 'pending')
-        .snapshots();
 
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyChatSystemUi());
@@ -451,7 +444,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     Future.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) return;
       _markAsRead();
-      ScheduledMessageService.checkAndSendDueMessages();
     });
   }
 
@@ -892,305 +884,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         palette: palette,
         accentColor: accentColor,
         onSelected: (emoji) => _setChatQuickReaction(emoji),
-      ),
-    );
-  }
-
-  String _formatDateTime(DateTime dt) {
-    final day = dt.day.toString().padLeft(2, '0');
-    final month = dt.month.toString().padLeft(2, '0');
-    final hour = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final min = dt.minute.toString().padLeft(2, '0');
-    return '$day/$month/${dt.year} • $hour:$min ${dt.hour >= 12 ? 'PM' : 'AM'}';
-  }
-
-  Future<void> _saveScheduledMessage(String text, DateTime scheduledTime, Map<String, dynamic>? replyPayload) async {
-    try {
-      await FirebaseFirestore.instance.collection('users').doc(_currentUser.uid).collection('scheduled_messages').add({
-        'chatId': _chatId,
-        'senderId': _currentUser.uid,
-        'receiverId': widget.receiverId,
-        'receiverName': widget.receiverName,
-        'receiverEmail': widget.receiverEmail,
-        'text': text,
-        if (replyPayload != null) 'replyTo': replyPayload,
-        'scheduledAt': Timestamp.fromDate(scheduledTime),
-        'status': 'pending',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      await _nativeInputController.clear();
-      _typingTimer?.cancel();
-      if (_isTyping) _setTypingStatus(false);
-      if (mounted) {
-        setState(() {
-          _hasInputText = false;
-          _replyingTo = null;
-        });
-      }
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('মেসেজ শিডিউল হয়েছে: ${_formatDateTime(scheduledTime)}'),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('শিডিউল করতে সমস্যা হয়েছে: $e'), backgroundColor: Colors.red.shade700),
-      );
-    }
-  }
-
-  Future<void> _openScheduleMessageSheet(Color barColor, AppPalette palette) async {
-    final text = _normalizeSpaces(await _nativeInputController.fetchLatestText()).trim();
-    if (!mounted) return;
-    if (text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('আগে মেসেজ লিখুন, তারপর সেন্ড বাটনে হোল্ড করে শিডিউল করুন'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-      return;
-    }
-
-    HapticFeedback.mediumImpact();
-    final replyPayload = _replyingTo;
-    DateTime selectedDateTime = DateTime.now().add(const Duration(minutes: 10));
-
-    await showModalBottomSheet(
-      context: context,
-      backgroundColor: palette.cardBackground,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: palette.cardBorder),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          Future<void> pickCustomDateTime() async {
-            final now = DateTime.now();
-            final pickedDate = await showDatePicker(
-              context: ctx,
-              initialDate: selectedDateTime.isAfter(now) ? selectedDateTime : now,
-              firstDate: now,
-              lastDate: now.add(const Duration(days: 365)),
-            );
-            if (pickedDate == null || !ctx.mounted) return;
-            final pickedTime = await showTimePicker(
-              context: ctx,
-              initialTime: TimeOfDay.fromDateTime(selectedDateTime),
-            );
-            if (pickedTime == null) return;
-            setSheetState(() => selectedDateTime = DateTime(
-                  pickedDate.year,
-                  pickedDate.month,
-                  pickedDate.day,
-                  pickedTime.hour,
-                  pickedTime.minute,
-                ));
-          }
-
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 42,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: palette.secondaryText.withAlpha(110),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(children: [
-                    Icon(Icons.schedule_send_rounded, color: barColor),
-                    const SizedBox(width: 8),
-                    Text(
-                      'মেসেজ শিডিউল করুন',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: palette.primaryText),
-                    ),
-                  ]),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: barColor.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
-                    child: Text(
-                      text,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.notoSansBengali(fontSize: 13, color: palette.primaryText),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final opt in [
-                        ['৫ মিনিট পর', const Duration(minutes: 5)],
-                        ['১৫ মিনিট পর', const Duration(minutes: 15)],
-                        ['১ ঘণ্টা পর', const Duration(hours: 1)],
-                      ])
-                        ActionChip(
-                          backgroundColor: palette.inputBackground,
-                          side: BorderSide(color: palette.cardBorder),
-                          avatar: Icon(Icons.timer_outlined, size: 16, color: palette.primaryText),
-                          label: Text(opt[0] as String, style: TextStyle(color: palette.primaryText)),
-                          onPressed: () => setSheetState(() => selectedDateTime = DateTime.now().add(opt[1] as Duration)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: palette.cardBorder),
-                    ),
-                    leading: Icon(Icons.calendar_month_rounded, color: barColor),
-                    title: Text('তারিখ ও সময়', style: TextStyle(fontSize: 12, color: palette.secondaryText)),
-                    subtitle: Text(
-                      _formatDateTime(selectedDateTime),
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: palette.primaryText),
-                    ),
-                    trailing: Icon(Icons.edit_calendar_rounded, color: palette.primaryText),
-                    onTap: pickCustomDateTime,
-                  ),
-                  const SizedBox(height: 16),
-                  Row(children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: palette.primaryText,
-                          side: BorderSide(color: palette.cardBorder),
-                        ),
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text('বাতিল'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: barColor, foregroundColor: Colors.white),
-                        icon: const Icon(Icons.schedule_send_rounded, size: 18),
-                        label: const Text('শিডিউল করুন'),
-                        onPressed: () async {
-                          if (!selectedDateTime.isAfter(DateTime.now())) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('অনুগ্রহ করে ভবিষ্যতের সময় নির্বাচন করুন')),
-                            );
-                            return;
-                          }
-                          Navigator.pop(ctx);
-                          await _saveScheduledMessage(text, selectedDateTime, replyPayload);
-                        },
-                      ),
-                    ),
-                  ]),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _openPendingScheduledList(List<QueryDocumentSnapshot> pendingDocs, Color barColor, AppPalette palette) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: palette.cardBackground,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-        side: BorderSide(color: palette.cardBorder),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: palette.secondaryText.withAlpha(110),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'শিডিউল মেসেজ (${pendingDocs.length})',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: palette.primaryText),
-              ),
-              const SizedBox(height: 10),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: pendingDocs.length,
-                  separatorBuilder: (_, __) => Divider(height: 12, color: palette.cardBorder),
-                  itemBuilder: (_, idx) {
-                    final doc = pendingDocs[idx];
-                    final d = (doc.data() as Map<String, dynamic>?) ?? {};
-                    final ts = (d['scheduledAt'] as Timestamp?)?.toDate();
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: barColor.withOpacity(0.15),
-                        child: Icon(Icons.schedule, color: barColor, size: 20),
-                      ),
-                      title: Text(
-                        _normalizeSpaces((d['text'] ?? '').toString()),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.notoSansBengali(color: palette.primaryText),
-                      ),
-                      subtitle: Text(
-                        ts != null ? _formatDateTime(ts) : 'অপেক্ষমাণ',
-                        style: TextStyle(fontSize: 12, color: palette.secondaryText),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'এখনই পাঠান',
-                            icon: Icon(Icons.send_rounded, color: barColor, size: 20),
-                            onPressed: () async {
-                              Navigator.pop(ctx);
-                              await ScheduledMessageService.sendScheduledDoc(doc);
-                            },
-                          ),
-                          IconButton(
-                            tooltip: 'বাতিল করুন',
-                            icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                            onPressed: () async {
-                              await doc.reference.delete();
-                              if (ctx.mounted && pendingDocs.length <= 1) Navigator.pop(ctx);
-                            },
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2566,36 +2259,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               child: _AnimatedWaitIndicator(color: theme.accentOnSurface),
                             ),
                           ),
-                        StreamBuilder<QuerySnapshot>(
-                          stream: _scheduledStream,
-                          builder: (context, snap) {
-                            final docs = (snap.data?.docs ?? [])
-                                .where((d) => ((d.data() as Map<String, dynamic>?)?['chatId'] ?? '') == _chatId)
-                                .toList();
-                            if (docs.isEmpty) return const SizedBox.shrink();
-                            return GestureDetector(
-                              onTap: () => _openPendingScheduledList(docs, theme.accentColor, palette),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                                color: theme.accentColor.withOpacity(isDark ? 0.25 : 0.14),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.schedule_send_rounded, size: 16, color: theme.accentOnSurface),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '${docs.length}টি শিডিউল মেসেজ অপেক্ষায় আছে (দেখতে ট্যাপ করুন)',
-                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.primaryText),
-                                      ),
-                                    ),
-                                    Icon(Icons.chevron_right, size: 18, color: theme.accentOnSurface),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
                         Container(
                           decoration: BoxDecoration(
                             color: theme.inputBarBg,
@@ -2672,25 +2335,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         duration: const Duration(milliseconds: 160),
                                         transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
                                         child: _hasInputText
-                                            ? GestureDetector(
+                                            ? Container(
                                                 key: const ValueKey('send_action_btn'),
-                                                onLongPress: () => _openScheduleMessageSheet(theme.accentColor, palette),
-                                                child: Container(
-                                                  width: 46,
-                                                  height: 46,
-                                                  decoration: BoxDecoration(
-                                                    shape: BoxShape.circle,
-                                                    gradient: LinearGradient(
-                                                      begin: Alignment.topLeft,
-                                                      end: Alignment.bottomRight,
-                                                      colors: [theme.barEndColor, theme.barStartColor],
-                                                    ),
+                                                width: 46,
+                                                height: 46,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  gradient: LinearGradient(
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
+                                                    colors: [theme.barEndColor, theme.barStartColor],
                                                   ),
-                                                  child: IconButton(
-                                                    icon: const Icon(Icons.send, color: Colors.white, size: 20),
-                                                    tooltip: 'পাঠাতে ট্যাপ করুন, শিডিউল করতে হোল্ড করুন',
-                                                    onPressed: _sendMessage,
-                                                  ),
+                                                ),
+                                                child: IconButton(
+                                                  icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                                                  onPressed: _sendMessage,
                                                 ),
                                               )
                                             : GestureDetector(
