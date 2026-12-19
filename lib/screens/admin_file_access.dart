@@ -8,6 +8,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
+import '../providers/archive_provider.dart';
+import '../screens/archive_screen.dart';
 
 class AdminFileAccessConfig {
   static const String adminEmail = 'mizanislam3296@gmail.com';
@@ -944,6 +947,13 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                             if (expiresAt > 0)
                               Text('বাকি সময়: ${AdminFileAccessConfig.formatRemaining(remMs)}', style: const TextStyle(color: Color(0xFF4CAF50), fontSize: 11.5, fontWeight: FontWeight.w600)),
                           ])),
+                          IconButton(
+                            tooltip: 'Archive', 
+                            icon: const Icon(Icons.archive_rounded, color: Colors.white70), 
+                            onPressed: () {
+                              Navigator.push(context, MaterialPageRoute(builder: (_) => const ArchiveScreen()));
+                            }
+                          ),
                           IconButton(tooltip: 'রিফ্রেশ করুন', icon: const Icon(Icons.refresh_rounded, color: Colors.white70), onPressed: () => mode == 'recents' ? _cmd('recents') : _cmd('list', path: curPath)),
                           IconButton(tooltip: 'সেশন বন্ধ করুন', icon: const Icon(Icons.power_settings_new_rounded, color: Colors.redAccent), onPressed: _close),
                         ]),
@@ -1151,7 +1161,7 @@ class _RemoteMediaFullScreenViewer extends StatefulWidget {
   final String sessionId, fileName, filePath, fileSize, fileTime;
   final int fetchNonce;
   final Uint8List? thumbBytes;
-  final Future Function()? onRetryFetch;
+  final Function()? onRetryFetch;
   const _RemoteMediaFullScreenViewer({
     required this.sessionId,
     required this.fileName,
