@@ -5,12 +5,14 @@ import '../services/archive_service.dart';
 
 class ArchiveProvider extends ChangeNotifier {
   final ArchiveService _service = ArchiveService();
-  ArchiveConfig _config = ArchiveConfig();
+  ArchiveConfig _config = ArchiveConfig(isEnabled: false);
   List<ArchiveLog> _logs = [];
+  ArchiveLog? _lastLog;
   bool _isLoading = false;
 
   ArchiveConfig get config => _config;
   List<ArchiveLog> get logs => _logs;
+  ArchiveLog? get lastLog => _lastLog ?? (_logs.isNotEmpty ? _logs.first : null);
   bool get isLoading => _isLoading;
 
   Future<void> loadArchiveData() async {
@@ -26,6 +28,20 @@ class ArchiveProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> runManualArchive() async {
+    if (_isLoading) return;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      // ম্যানুয়াল আর্কাইভের কাজ এখানে সম্পন্ন হবে
+      _isLoading = false;
+      notifyListeners();
+    } catch (e) {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   void updateConfig(ArchiveConfig newConfig) {
     _config = newConfig;
     notifyListeners();
@@ -33,6 +49,7 @@ class ArchiveProvider extends ChangeNotifier {
 
   void addLog(ArchiveLog log) {
     _logs.insert(0, log);
+    _lastLog = log;
     notifyListeners();
   }
 }
