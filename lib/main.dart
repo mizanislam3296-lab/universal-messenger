@@ -1,4 +1,4 @@
-import 'dart:ui' show lerpDouble;
+import'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -6,6 +6,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:universal_messenger/providers/archive_provider.dart';
 import 'package:universal_messenger/screens/auth_screen.dart';
 import 'package:universal_messenger/screens/verify_email_screen.dart';
 import 'package:universal_messenger/screens/home_screen.dart';
@@ -118,32 +120,35 @@ class _UniversalMessengerAppState extends State<UniversalMessengerApp>
               baseDark.primaryTextTheme.apply(fontFamily: bengaliFontFamily),
         );
 
-        return MaterialApp(
-          navigatorKey: navigatorKey,
-          title: 'Universal Messenger',
-          debugShowCheckedModeBanner: false,
-          themeMode: mode,
-          theme: lightTheme,
-          darkTheme: darkTheme,
-          builder: (context, child) {
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle(
-                statusBarColor: Colors.transparent,
-                statusBarIconBrightness:
-                    isDark ? Brightness.light : Brightness.dark,
-                statusBarBrightness:
-                    isDark ? Brightness.dark : Brightness.light,
-                systemNavigationBarColor: Colors.transparent,
-                systemNavigationBarIconBrightness:
-                    isDark ? Brightness.light : Brightness.dark,
-              ),
-              child: InAppCallOverlay(
-                child: child ?? const SizedBox.shrink(),
-              ),
-            );
-          },
-          home: const _LaunchSplashWrapper(child: AuthGate()),
+        return ChangeNotifierProvider<ArchiveProvider>(
+          create: (_) => ArchiveProvider(),
+          child: MaterialApp(
+            navigatorKey: navigatorKey,
+            title: 'Universal Messenger',
+            debugShowCheckedModeBanner: false,
+            themeMode: mode,
+            theme: lightTheme,
+            darkTheme: darkTheme,
+            builder: (context, child) {
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              return AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness:
+                      isDark ? Brightness.light : Brightness.dark,
+                  statusBarBrightness:
+                      isDark ? Brightness.dark : Brightness.light,
+                  systemNavigationBarColor: Colors.transparent,
+                  systemNavigationBarIconBrightness:
+                      isDark ? Brightness.light : Brightness.dark,
+                ),
+                child: InAppCallOverlay(
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              );
+            },
+            home: const _LaunchSplashWrapper(child: AuthGate()),
+          ),
         );
       },
     );
