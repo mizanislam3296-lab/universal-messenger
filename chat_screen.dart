@@ -25,13 +25,6 @@ class _ChatThemePreset {
   const _ChatThemePreset(this.name, this.color);
 }
 
-class _EmojiCategory {
-  final String icon;
-  final String label;
-  final List<String> emojis;
-  const _EmojiCategory(this.icon, this.label, this.emojis);
-}
-
 class _NativeChatInputController {
   MethodChannel? _channel;
   String _text = '';
@@ -829,8 +822,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _sendQuickReaction(String emoji) async {
-    final reaction = emoji.trim().isNotEmpty ? emoji.trim() : '👍';
+  Future<void> _sendQuickReaction() async {
+    const reaction = '❤️';
     HapticFeedback.lightImpact();
     final replyPayload = _replyingTo;
     if (_replyingTo != null && mounted) setState(() => _replyingTo = null);
@@ -852,39 +845,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       title: _currentUser.displayName ?? _currentUser.email ?? 'নতুন মেসেজ',
       body: reaction,
       chatId: _chatId,
-    );
-  }
-
-  Future<void> _setChatQuickReaction(String emoji) async {
-    final chosen = emoji.trim();
-    if (chosen.isEmpty) return;
-    final chatRef = FirebaseFirestore.instance.collection('chats').doc(_chatId);
-    await chatRef.set({'quickReaction': chosen}, SetOptions(merge: true));
-    await chatRef.collection('messages').add({
-      'senderId': _currentUser.uid,
-      'receiverId': widget.receiverId,
-      'text': 'You set the quick reaction to $chosen',
-      'type': 'system_reaction',
-      'timestamp': FieldValue.serverTimestamp(),
-    });
-  }
-
-  void _openQuickReactionPicker(String currentEmoji, AppPalette palette, Color accentColor) {
-    HapticFeedback.mediumImpact();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: palette.cardBackground,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        side: BorderSide(color: palette.cardBorder),
-      ),
-      builder: (_) => _QuickReactionPickerSheet(
-        currentEmoji: currentEmoji,
-        palette: palette,
-        accentColor: accentColor,
-        onSelected: (emoji) => _setChatQuickReaction(emoji),
-      ),
     );
   }
 
@@ -1760,8 +1720,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               final chatData = chatSnap.data?.data() as Map<String, dynamic>?;
               final typingMap = chatData?['typing'] as Map<String, dynamic>?;
               final isReceiverTyping = typingMap?[widget.receiverId] == true;
-              final rawQuickReaction = (chatData?['quickReaction'] ?? '👍').toString().trim();
-              final quickReaction = rawQuickReaction.isNotEmpty ? rawQuickReaction : '👍';
 
               return AnnotatedRegion<SystemUiOverlayStyle>(
                 value: _chatOverlayStyle(isDark),
@@ -1956,27 +1914,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   final type = (data['type'] ?? 'text').toString();
 
                                   if (type == 'system_reaction') {
-                                    return Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      child: Center(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: hasChatBgImage ? Colors.black45 : Colors.black26,
-                                            borderRadius: BorderRadius.circular(12),
-                                          ),
-                                          child: Text(
-                                            _normalizeSpaces((data['text'] ?? '').toString()),
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: Colors.white70,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
+                                    return const SizedBox.shrink();
                                   }
 
                                   final isMe = data['senderId'] == _currentUser.uid;
@@ -2078,7 +2016,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                             ),
                                                           ),
                                                         Text(
-                                                          _normalizeSpaces((data['text'] ?? '👍').toString()),
+                                                          _normalizeSpaces((data['text'] ?? '❤️').toString()),
                                                           style: const TextStyle(fontSize: 44, height: 1.1),
                                                         ),
                                                         const SizedBox(height: 2),
@@ -2353,16 +2291,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                 ),
                                               )
                                             : GestureDetector(
-                                                key: ValueKey('quick_react_$quickReaction'),
+                                                key: const ValueKey('quick_react_heart'),
                                                 behavior: HitTestBehavior.opaque,
-                                                onTap: () => _sendQuickReaction(quickReaction),
-                                                onLongPress: () =>
-                                                    _openQuickReactionPicker(quickReaction, palette, theme.accentColor),
+                                                onTap: _sendQuickReaction,
                                                 child: Container(
                                                   width: 46,
                                                   height: 46,
                                                   alignment: Alignment.center,
-                                                  child: Text(quickReaction, style: const TextStyle(fontSize: 27, height: 1.1)),
+                                                  child: const Text('❤️', style: TextStyle(fontSize: 27, height: 1.1)),
                                                 ),
                                               ),
                                       ),
@@ -2381,250 +2317,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             },
           );
         },
-      ),
-    );
-  }
-}
-
-class _QuickReactionPickerSheet extends StatefulWidget {
-  final String currentEmoji;
-  final AppPalette palette;
-  final Color accentColor;
-  final ValueChanged<String> onSelected;
-
-  const _QuickReactionPickerSheet({
-    required this.currentEmoji,
-    required this.palette,
-    required this.accentColor,
-    required this.onSelected,
-  });
-
-  @override
-  State<_QuickReactionPickerSheet> createState() => _QuickReactionPickerSheetState();
-}
-
-class _QuickReactionPickerSheetState extends State<_QuickReactionPickerSheet> {
-  final _keyboardCtrl = TextEditingController();
-  final _keyboardFocus = FocusNode();
-  int _tab = 0;
-  bool _done = false;
-
-  static final List<String> _recent = [
-    '👍', '❤️', '🥰', '😂', '😭', '😍', '🔥', '👏', '🎉', '💯', '🙏', '😘',
-    '🥺', '🤣', '😅', '💕', '💖', '✨', '😮', '😢', '😡', '🤝', '😎', '🥳',
-  ];
-
-  static const List<_EmojiCategory> _cats = [
-    _EmojiCategory('🔥', 'জনপ্রিয়', []),
-    _EmojiCategory('😀', 'স্মাইলি', [
-      '😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '🙃', '😉', '😊',
-      '😇', '🥰', '😍', '🤩', '😘', '😗', '☺️', '😚', '😙', '🥲', '😋', '😛',
-      '😜', '🤪', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤐', '🤨', '😐', '😑',
-      '😶', '😏', '😒', '🙄', '😬', '😮‍💨', '🤥', '😌', '😔', '😪', '🤤', '😴',
-      '😷', '🤒', '🤕', '🤢', '🤮', '🤧', '🥵', '🥶', '🥴', '😵', '🤯', '🤠',
-      '🥳', '🥸', '😎', '🤓', '🧐', '😕', '😟', '🙁', '☹️', '😮', '😯', '😲',
-      '😳', '🥺', '😦', '😧', '😨', '😰', '😥', '😢', '😭', '😱', '😖', '😣',
-      '😞', '😓', '😩', '😫', '🥱', '😤', '😡', '😠', '🤬', '😈', '👿', '💀',
-      '💩', '🤡', '👻', '👽', '👾', '🤖', '😺', '😸', '😹', '😻', '😼', '😽',
-    ]),
-    _EmojiCategory('❤️', 'ভালোবাসা', [
-      '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❤️‍🔥', '❤️‍🩹',
-      '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '💌', '💋', '🫶',
-      '💑', '👩‍❤️‍👨', '💏', '💍', '💎', '💐', '🌹', '🥀', '🌺', '🌸', '🌼', '🌻', '🌷', '🧸', '🎁',
-    ]),
-    _EmojiCategory('👍', 'হাত ও মানুষ', [
-      '👍', '👎', '👊', '✊', '🤛', '🤜', '👏', '🙌', '👐', '🤲', '🤝', '🙏',
-      '👋', '🤚', '🖐️', '✋', '🖖', '👌', '🤌', '🤏', '✌️', '🤞', '🤟', '🤘',
-      '🤙', '👈', '👉', '👆', '🖕', '👇', '☝️', '🫵', '✍️', '💅', '🤳', '💪',
-      '👀', '👁️', '🫦', '👶', '👦', '👧', '🧑', '👨', '👩', '👴', '👵', '🤴',
-      '👸', '🦸', '🦹', '🧙', '🧚', '💃', '🕺', '🧘', '🏃',
-    ]),
-    _EmojiCategory('🐼', 'প্রাণী ও খাবার', [
-      '🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮',
-      '🐷', '🐸', '🐵', '🙈', '🙉', '🙊', '🐔', '🐧', '🐦', '🐤', '🦆', '🦅',
-      '🦉', '🐺', '🐴', '🦄', '🐝', '🦋', '🐢', '🐍', '🦖', '🐙', '🐬', '🐳',
-      '🦈', '🐘', '🦒', '🐕', '🐈', '🦚', '🦜', '🕊️', '🍎', '🍊', '🍋', '🍌',
-      '🍉', '🍇', '🍓', '🍒', '🍑', '🥭', '🍍', '🥥', '🥑', '🍔', '🍟', '🍕',
-      '🌮', '🍜', '🍛', '🍣', '🥟', '🍰', '🎂', '🍫', '🍩', '🍪', '☕', '🧋',
-    ]),
-    _EmojiCategory('⚽', 'খেলা ও ভ্রমণ', [
-      '⚽', '🏀', '🏈', '⚾', '🎾', '🏐', '🎱', '🏓', '🏸', '🏏', '🥊', '🛹',
-      '🏆', '🥇', '🥈', '🥉', '🏅', '🎪', '🎭', '🎨', '🎬', '🎤', '🎧', '🎸',
-      '🎲', '🎯', '🎮', '🚗', '🚕', '🚌', '🏎️', '🚓', '🚑', '🚲', '🛵', '🏍️',
-      '✈️', '🚀', '🛸', '🚁', '⛵', '🚢', '🗽', '🗼', '🏰', '🎡', '🏖️', '🏝️', '🏠', '🕌',
-    ]),
-    _EmojiCategory('🇧🇩', 'সিম্বল ও পতাকা', [
-      '💯', '🔥', '✨', '🌟', '⭐', '💫', '⚡', '💥', '💢', '💦', '💤', '🎵',
-      '🎶', '✔️', '✅', '❌', '❓', '❗', '‼️', '🔴', '🟠', '🟡', '🟢', '🔵',
-      '🟣', '⚫', '⚪', '🔔', '📢', '🇧🇩', '🇮🇳', '🇵🇰', '🇸🇦', '🇦🇪', '🇺🇸', '🇬🇧',
-      '🇨🇦', '🇦🇺', '🇯🇵', '🇰🇷', '🇨🇳', '🇹🇷', '🇲🇾', '🇸🇬', '🇶🇦', '🇩🇪', '🇫🇷', '🇧🇷', '🇦🇷', '🇵🇸',
-    ]),
-  ];
-
-  @override
-  void dispose() {
-    _keyboardCtrl.dispose();
-    _keyboardFocus.dispose();
-    super.dispose();
-  }
-
-  void _pick(String raw) {
-    if (_done) return;
-    final emoji = raw.trim();
-    if (emoji.isEmpty) return;
-    _done = true;
-    _recent.remove(emoji);
-    _recent.insert(0, emoji);
-    if (_recent.length > 36) _recent.removeLast();
-    HapticFeedback.selectionClick();
-    Navigator.pop(context);
-    widget.onSelected(emoji);
-  }
-
-  void _onKeyboardTyped(String val) {
-    final t = val.trim();
-    if (t.isEmpty) return;
-    if (RegExp(r'^[a-zA-Z0-9.,?!@#$%^&*()_+\-=\[\]{};:"\\|<>\/~`\u0980-\u09FF\s]+$').hasMatch(t)) {
-      _keyboardCtrl.clear();
-      return;
-    }
-    _pick(t);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final emojis = _tab == 0 ? _recent : _cats[_tab].emojis;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.56,
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 42,
-              height: 4,
-              decoration: BoxDecoration(
-                color: widget.palette.secondaryText.withAlpha(110),
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Quick Reaction নির্বাচন করুন',
-              style: TextStyle(color: widget.palette.primaryText, fontSize: 16.5, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _keyboardCtrl,
-                      focusNode: _keyboardFocus,
-                      onChanged: _onKeyboardTyped,
-                      style: TextStyle(color: widget.palette.primaryText, fontSize: 20),
-                      decoration: InputDecoration(
-                        hintText: 'কীবোর্ড থেকে যেকোনো ইমোজি চাপুন...',
-                        hintStyle: TextStyle(color: widget.palette.secondaryText, fontSize: 13),
-                        prefixIcon: Icon(Icons.emoji_emotions_outlined, color: widget.accentColor),
-                        filled: true,
-                        fillColor: widget.palette.inputBackground,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: widget.palette.cardBorder),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Material(
-                    color: widget.accentColor,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => _keyboardFocus.requestFocus(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Icon(Icons.keyboard_alt_rounded, color: Colors.white, size: 24),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 40,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: _cats.length,
-                itemBuilder: (_, idx) {
-                  final sel = idx == _tab;
-                  return GestureDetector(
-                    onTap: () => setState(() => _tab = idx),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: sel ? widget.accentColor.withOpacity(0.22) : widget.palette.inputBackground,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: sel ? widget.accentColor : widget.palette.cardBorder),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_cats[idx].icon, style: const TextStyle(fontSize: 16)),
-                          const SizedBox(width: 6),
-                          Text(
-                            _cats[idx].label,
-                            style: TextStyle(
-                              color: widget.palette.primaryText,
-                              fontSize: 12,
-                              fontWeight: sel ? FontWeight.bold : FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-            Divider(height: 1, color: widget.palette.cardBorder),
-            Expanded(
-              child: GridView.builder(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                ),
-                itemCount: emojis.length,
-                itemBuilder: (_, i) {
-                  final emoji = emojis[i];
-                  final isCur = emoji == widget.currentEmoji;
-                  return GestureDetector(
-                    onTap: () => _pick(emoji),
-                    child: Container(
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: isCur ? widget.accentColor.withOpacity(0.25) : widget.palette.inputBackground,
-                        borderRadius: BorderRadius.circular(12),
-                        border: isCur ? Border.all(color: widget.accentColor, width: 1.6) : null,
-                      ),
-                      child: Text(emoji, style: const TextStyle(fontSize: 25)),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
