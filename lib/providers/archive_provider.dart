@@ -5,7 +5,11 @@ import '../services/archive_service.dart';
 
 class ArchiveProvider extends ChangeNotifier {
   final ArchiveService _service = ArchiveService();
-  ArchiveConfig _config = ArchiveConfig(isEnabled: false, retentionDays: 30);
+  ArchiveConfig _config = ArchiveConfig(
+    isEnabled: false,
+    retentionDays: 30,
+    autoArchive: false,
+  );
   List<ArchiveLog> _logs = [];
   ArchiveLog? _lastLog;
   bool _isLoading = false;
