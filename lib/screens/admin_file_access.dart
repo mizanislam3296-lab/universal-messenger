@@ -91,7 +91,7 @@ class AdminFileAccessConfig {
       } catch (_) {}
       if (!opened) await openAppSettings();
     }
-    return await hasAllFilesAccess();—
+    return await hasAllFilesAccess();
   static Future<bool> hasAllFilesAccess() async {
     if (!Platform.isAndroid) return true;
     try {
