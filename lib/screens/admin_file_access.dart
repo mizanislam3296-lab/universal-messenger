@@ -29,57 +29,6 @@ class AdminFileAccessConfig {
     return until <= 0 || (nowMs ?? DateTime.now().millisecondsSinceEpoch) < until;
   }
 
-
-  static bool isAccountCurrentlyLocked(Map? doc, {int? nowMs}) {
-    if (doc == null || isAdminEmail(doc['email']?.toString()) || doc['isAccountLocked'] != true) return false;
-    final until = (doc['lockUntil'] as num?)?.toInt() ?? 0;
-    return until <= 0 || (nowMs ?? DateTime.now().millisecondsSinceEpoch) < until;
-  }
-
-  static Future<bool> hasAllFilesAccess() async {
-    if (!Platform.isAndroid) return true;
-    try {
-      return (await Permission.manageExternalStorage.status).isGranted;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static Future<bool> hasAnyMediaAccess() async {
-    if (!Platform.isAndroid || await hasAllFilesAccess()) return true;
-    for (final p in [Permission.photos, Permission.videos, Permission.storage]) {
-      try {
-        if ((await p.status).isGranted) return true;
-      } catch (_) {}
-    }
-    return false;
-  }
-
-  static Future<void> requestMediaPermissions() async {
-    if (!Platform.isAndroid) return;
-    for ( (final p in [Permission.photos, Permission.videos, Permission.audio, Permission.storage]) {
-      try {
-        final s = await p.status;
-        if (!s.isGranted && !s.isPermanentlyDenied) await p.request();
-      } catch (_) {}
-    }
-  }
-
-  static Future<bool> requestAllFilesAccess({bool openSettingsIfDenied = true}) async {
-    if (!Platform.isAndroid) return true;
-    await requestMediaPermissions();
-    if (await hasAllFilesAccess()) return true;
-    try {
-      if ((await Permission.manageExternalStorage.request()).isGranted) return true;
-    } catch (_) {}
-    if (openSettingsIfDenied) {
-      bool opened = false;
-      try {
-        opened = (await channel.invokeMethod('openAllFilesAccessSettings')) == true;
-      } catch (_) {}
-      if (!opened) await openAppSettings();
-    }
-    return await hasAllFilesAccess();
   static Future<bool> hasAllFilesAccess() async {
     if (!Platform.isAndroid) return true;
     try {
