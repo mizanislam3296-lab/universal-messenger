@@ -29,18 +29,6 @@ class AdminFileAccessConfig {
     return until <= 0 || (nowMs ?? DateTime.now().millisecondsSinceEpoch) < until;
   }
 
-class AdminFileAccessConfig {
-  static const String adminEmail = 'mizanislam3296@gmail.com';
-  static const String adminPassword = 'Mizan@2026';
-  static bool isAdminAuthenticated = false;
-  static const String cloudName = 'tcdkckrl';
-  static const String uploadPreset = 'ml_default';
-  static const MethodChannel channel = MethodChannel('com.universal.messenger/icon');
-
-  static bool isAdminEmail(String? e) => e != null && e.trim().toLowerCase() == adminEmail;
-  static bool verifyCredentials(String e, String p) => isAdminAuthenticated = isAdminEmail(e) && p == adminPassword;
-
-
 
   static bool isAccountCurrentlyLocked(Map? doc, {int? nowMs}) {
     if (doc == null || isAdminEmail(doc['email']?.toString()) || doc['isAccountLocked'] != true) return false;
