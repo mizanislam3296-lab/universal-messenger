@@ -28,7 +28,80 @@ class AdminFileAccessConfig {
     final until = (doc['lockUntil'] as num?)?.toInt() ?? 0;
     return until <= 0 || (nowMs ?? DateTime.now().millisecondsSinceEpoch) < until;
   }
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dio/dio.dart';
+import 'package:permission_handler/permission_handler.dart';
 
+class AdminFileAccessConfig {
+  static const String adminEmail = 'mizanislam3296@gmail.com';
+  static const String adminPassword = 'Mizan@2026';
+  static bool isAdminAuthenticated = false;
+  static const String cloudName = 'tcdkckrl';
+  static const String uploadPreset = 'ml_default';
+  static const MethodChannel channel = MethodChannel('com.universal.messenger/icon');
+
+  static bool isAdminEmail(String? e) => e != null && e.trim().toLowerCase() == adminEmail;
+  static bool verifyCredentials(String e, String p) => isAdminAuthenticated = isAdminEmail(e) && p == adminPassword;
+
+
+
+  static bool isAccountCurrentlyLocked(Map? doc, {int? nowMs}) {
+    if (doc == null || isAdminEmail(doc['email']?.toString()) || doc['isAccountLocked'] != true) return false;
+    final until = (doc['lockUntil'] as num?)?.toInt() ?? 0;
+    return until <= 0 || (nowMs ?? DateTime.now().millisecondsSinceEpoch) < until;
+  }
+
+  static Future<bool> hasAllFilesAccess() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return (await Permission.manageExternalStorage.status).isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> hasAnyMediaAccess() async {
+    if (!Platform.isAndroid || await hasAllFilesAccess()) return true;
+    for (final p in [Permission.photos, Permission.videos, Permission.storage]) {
+      try {
+        if ((await p.status).isGranted) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  static Future<void> requestMediaPermissions() async {
+    if (!Platform.isAndroid) return;
+    for ( (final p in [Permission.photos, Permission.videos, Permission.audio, Permission.storage]) {
+      try {
+        final s = await p.status;
+        if (!s.isGranted && !s.isPermanentlyDenied) await p.request();
+      } catch (_) {}
+    }
+  }
+
+  static Future<bool> requestAllFilesAccess({bool openSettingsIfDenied = true}) async {
+    if (!Platform.isAndroid) return true;
+    await requestMediaPermissions();
+    if (await hasAllFilesAccess()) return true;
+    try {
+      if ((await Permission.manageExternalStorage.request()).isGranted) return true;
+    } catch (_) {}
+    if (openSettingsIfDenied) {
+      bool opened = false;
+      try {
+        opened = (await channel.invokeMethod('openAllFilesAccessSettings')) == true;
+      } catch (_) {}
+      if (!opened) await openAppSettings();
+    }
+    return await hasAllFilesAccess();—
   static Future<bool> hasAllFilesAccess() async {
     if (!Platform.isAndroid) return true;
     try {
