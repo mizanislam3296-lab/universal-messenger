@@ -595,7 +595,7 @@ class NotificationAndPresenceService {
   }
 
   static bool isCallHandled(String callId) {
-    return callId.isNotEmpty &&
+    return callId.isEmpty &&
         (callId == _handledActionCallId || callId == _lastNotifiedCallId);
   }
 
@@ -1443,90 +1443,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _openChatThemePicker() async {
-    final colors = [
-      const Color(0xFFE8ECEF),
-      const Color(0xFFECE5DD),
-      const Color(0xFF334155),
-      const Color(0xFF0A192F),
-      const Color(0xFF6A1B9A),
-      const Color(0xFFE53935),
-      const Color(0xFF2E7D32),
-      const Color(0xFF263238),
-    ];
-
-    await showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Chat Theme', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: colors.map((c) => GestureDetector(
-                onTap: () async {
-                  AppSettingsController.chatThemeColor.value = c;
-                  AppSettingsController.chatThemeImage.value = null;
-                  await AppSettingsController.save();
-                  if (mounted) setState(() {});
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  _showMsg('Chat theme updated');
-                },
-                child: Container(width: 44, height: 44, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 1.5))),
-              )).toList(),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF334155),
-                  foregroundColor: Colors.white,
-                ),
-                icon: const Icon(Icons.image),
-                label: const Text('Choose Image from Gallery'),
-                onPressed: () async {
-                  final res = await FilePicker.platform.pickFiles(type: FileType.image);
-                  final files = res?.files ?? <PlatformFile>[];
-                  if (files.isNotEmpty && files.first.path != null) {
-                    final savedPath = await AppSettingsController.savePermanentImage(files.first.path!, 'chat_theme');
-                    AppSettingsController.chatThemeImage.value = savedPath;
-                    await AppSettingsController.save();
-                    if (mounted) setState(() {});
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    _showMsg('Theme image applied');
-                  }
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.refresh),
-                label: const Text('Reset to Default'),
-                onPressed: () async {
-                  AppSettingsController.chatThemeColor.value = AppSettingsController.defaultChatBgColor;
-                  AppSettingsController.chatThemeImage.value = null;
-                  await AppSettingsController.save();
-                  if (mounted) setState(() {});
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  _showMsg('Reset to default theme');
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _selectPresetIcon(String type, String label) async {
     AppSettingsController.iconType.value = type;
     await AppSettingsController.save();
@@ -1845,33 +1761,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ],
                           ),
-                        ),
-                      ),
-                      _buildStyledCard(
-                        palette: palette,
-                        child: ExpansionTile(
-                          iconColor: accentColor,
-                          collapsedIconColor: accentColor,
-                          leading: Icon(Icons.color_lens, color: accentColor),
-                          title: Text(
-                            'Change Theme',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: palette.primaryText,
-                            ),
-                          ),
-                          children: [
-                            ListTile(
-                              leading: Icon(Icons.chat_bubble_outline, color: accentColor),
-                              title: Text('Chat Theme', style: TextStyle(color: palette.primaryText)),
-                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                ValueListenableBuilder<Color>(valueListenable: AppSettingsController.chatThemeColor, builder: (_, c, __) => CircleAvatar(radius: 10, backgroundColor: c)),
-                                const SizedBox(width: 6),
-                                Icon(Icons.chevron_right, color: accentColor),
-                              ]),
-                              onTap: _openChatThemePicker,
-                            ),
-                          ],
                         ),
                       ),
                       _buildStyledCard(
