@@ -1779,14 +1779,20 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           final name = e.path.split('/').last;
           if (name.startsWith('.')) continue;
           int sz = 0, ms = 0;
-          String dt = '';
+          String dt = '', base64Thumb = '';
           try {
             final st = e.statSync();
             sz = st.size;
             ms = st.modified.millisecondsSinceEpoch;
             if (ms > 0) dt = _fmtDate(st.modified);
+            if (AdminFileAccessConfig.isImageFile(name) || AdminFileAccessConfig.isVideoFile(name)) {
+              try {
+                final bytes = e.readAsBytesSync().take(50000).toList();
+                base64Thumb = base64Encode(bytes);
+              } catch (_) {}
+            }
           } catch (_) {}
-          list.add({'name': name, 'path': e.path, 'isDir': false, 'size': _fmtBytes(sz), 'time': dt, 'thumb': '', '_m': ms});
+          list.add({'name': name, 'path': e.path, 'isDir': false, 'size': _fmtBytes(sz), 'time': dt, 'thumb': base64Thumb, '_m': ms});
           if (++c >= 35) break;
         }
       } catch (_) {}
@@ -2012,7 +2018,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
 
     for (final call in [
       () => AdminFileAccessConfig.channel.invokeMethod('listStorageFiles', {'path': clean, 'includeMediaStore': true}),
-      () => AdminFileAccessConfig.channel.invokeMethod('listMediaStoreFolder', {'path': clean}),
+      () => AdminFileAccessConfig.channel.invokeMethod('listMediaStorefolderPath': clean}),
     ]) {
       try {
         final raw = await call().timeout(const Duration(seconds: 5));
@@ -2095,7 +2101,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const Text('Unlock Account', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    const Text('অ্যাডমিনের সেট করা সিক্রেট কোড দিয়ে আনলক করুন', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+                    const Text('অ্যাডমিনের সেট করা সিক্রেট কোড দিয়ে আনলক করুন', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
                     const SizedBox(height: 14),
                     TextField(
                       controller: _codeCtrl,
