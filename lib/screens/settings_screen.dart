@@ -863,11 +863,12 @@ class NotificationAndPresenceService {
     await FcmPushService.syncDeviceTokenAndPrefs();
     await setOnlineStatus(true);
 
-    // শুধু UI-তে 'Active Xm ago' আপডেট করার জন্য (কোনো Firebase Read/Write খরচ করে না)
+    // UI আপডেট এবং প্রতি ৩০ সেকেন্ডে হার্টবিট আপডেট করার জন্য
     _uiTickTimer?.cancel();
     _uiTickTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (isAppInForeground) {
         _presenceClockTick.value++;
+        setOnlineStatus(true);
       }
     });
 
@@ -932,13 +933,21 @@ class NotificationAndPresenceService {
 
   static bool isUserActive(Map<String, dynamic>? data) {
     if (data == null || data['isOnline'] != true) return false;
-    return true;
+    final ts = data['lastSeen'];
+    if (ts is Timestamp) {
+      final diffSec = DateTime.now().difference(ts.toDate()).inSeconds;
+      // শুধুমাত্র গত ৬০ সেকেন্ডের মধ্যে সক্রিয় থাকলেই সবুজ ডট দেখাবে
+      // এবং ভবিষ্যতের কোনো ভুল সময় (negative diff) ব্লক করবে
+      return diffSec >= -30 && diffSec <= 60;
+    }
+    return false;
   }
 
   static String formatLastSeen(Map<String, dynamic>? data) {
     if (isUserActive(data)) return 'Active now';
     if (data == null || data['lastSeen'] is! Timestamp) return 'Offline';
     final diff = DateTime.now().difference((data['lastSeen'] as Timestamp).toDate());
+    if (diff.isNegative) return 'Offline';
     if (diff.inSeconds < 60) return 'Active 1m ago';
     if (diff.inMinutes < 60) return 'Active ${diff.inMinutes}m ago';
     if (diff.inHours < 24) return 'Active ${diff.inHours}h ago';
@@ -949,6 +958,7 @@ class NotificationAndPresenceService {
   static String formatLastSeenShort(Map<String, dynamic>? data) {
     if (isUserActive(data) || data == null || data['lastSeen'] is! Timestamp) return '';
     final diff = DateTime.now().difference((data['lastSeen'] as Timestamp).toDate());
+    if (diff.isNegative) return '';
     if (diff.inSeconds < 60) return '1m';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m';
     if (diff.inHours < 24) return '${diff.inHours}h';
