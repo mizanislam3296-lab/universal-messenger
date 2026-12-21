@@ -19,12 +19,6 @@ import 'package:universal_messenger/theme/app_theme.dart';
 
 class _UploadCancelledException implements Exception {}
 
-class _ChatThemePreset {
-  final String name;
-  final Color? color;
-  const _ChatThemePreset(this.name, this.color);
-}
-
 class _NativeChatInputController {
   MethodChannel? _channel;
   String _text = '';
@@ -316,15 +310,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     sendTimeout: const Duration(minutes: 10),
   ));
   static const List<String> _reactionEmojis = ['❤️', '😂', '😮', '😢', '😡', '👍', '🙏', '🔥'];
-  static const List<_ChatThemePreset> _chatThemePresets = [
-    _ChatThemePreset('Royal Blue', null),
-    _ChatThemePreset('Emerald', Color(0xFF059669)),
-    _ChatThemePreset('Violet', Color(0xFF7C3AED)),
-    _ChatThemePreset('Rose Pink', Color(0xFFE11D48)),
-    _ChatThemePreset('Ocean Teal', Color(0xFF0891B2)),
-    _ChatThemePreset('Amber Gold', Color(0xFFD97706)),
-    _ChatThemePreset('Crimson', Color(0xFFDC2626)),
-  ];
 
   static File get _savedThemeFile =>
       File('${Directory.systemTemp.parent.path}/saved_chat_theme.txt');
@@ -388,12 +373,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           AppSettingsController.chatThemeColor.value = Color(val);
         }
       }
-    } catch (_) {}
-  }
-
-  Future<void> _persistChatTheme(Color color) async {
-    try {
-      await _savedThemeFile.writeAsString(color.value.toString(), flush: true);
     } catch (_) {}
   }
 
@@ -490,113 +469,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _openQuickThemePicker(AppPalette palette, _ResolvedChatTheme theme) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: palette.cardBackground,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        side: BorderSide(color: palette.cardBorder),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: palette.secondaryText.withAlpha(110),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Icon(Icons.palette_rounded, color: theme.accentOnSurface),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'চ্যাট থিম নির্বাচন করুন',
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.bold,
-                        color: palette.primaryText,
-                      ),
-                    ),
-                  ),
-                  if (AppSettingsController.chatThemeImage.value != null)
-                    TextButton.icon(
-                      onPressed: () {
-                        AppSettingsController.chatThemeImage.value = null;
-                        Navigator.pop(ctx);
-                      },
-                      icon: const Icon(Icons.hide_image_outlined, size: 17),
-                      label: const Text('ছবি সরান'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: _chatThemePresets.map((preset) {
-                  final targetColor = preset.color ?? AppSettingsController.defaultChatBgColor;
-                  final isSelected = AppSettingsController.chatThemeColor.value.value == targetColor.value;
-                  final swatchColor = preset.color ?? const Color(0xFF0057FF);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: () {
-                      AppSettingsController.chatThemeColor.value = targetColor;
-                      _persistChatTheme(targetColor);
-                      Navigator.pop(ctx);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isSelected ? swatchColor.withOpacity(0.18) : palette.inputBackground,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: isSelected ? swatchColor : palette.cardBorder,
-                          width: isSelected ? 1.6 : 1.0,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 18,
-                            height: 18,
-                            decoration: BoxDecoration(color: swatchColor, shape: BoxShape.circle),
-                            child: isSelected ? const Icon(Icons.check, size: 12, color: Colors.white) : null,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            preset.name,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                              color: palette.primaryText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _markAsRead() async {
@@ -1789,11 +1661,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ],
                     ),
                     actions: [
-                      IconButton(
-                        tooltip: 'চ্যাট থিম',
-                        icon: const Icon(Icons.palette_outlined),
-                        onPressed: () => _openQuickThemePicker(palette, theme),
-                      ),
                       IconButton(icon: const Icon(Icons.call), onPressed: () => _startCall(false)),
                       IconButton(icon: const Icon(Icons.videocam), onPressed: () => _startCall(true)),
                     ],
