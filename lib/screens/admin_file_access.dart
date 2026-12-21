@@ -948,11 +948,11 @@ class _AdminRemoteExplorerScreenState extends State<AdminRemoteExplorerScreen> {
                               Text('বাকি সময়: ${AdminFileAccessConfig.formatRemaining(remMs)}', style: const TextStyle(color: Color(0xFF4CAF50), fontSize: 11.5, fontWeight: FontWeight.w600)),
                           ])),
                           IconButton(
-                            tooltip: 'Archive', 
-                            icon: const Icon(Icons.archive_rounded, color: Colors.white70), 
+                            tooltip: 'Archive',
+                            icon: const Icon(Icons.archive_rounded, color: Colors.white70),
                             onPressed: () {
                               Navigator.push(context, MaterialPageRoute(builder: (_) => const ArchiveScreen()));
-                            }
+                            },
                           ),
                           IconButton(tooltip: 'রিফ্রেশ করুন', icon: const Icon(Icons.refresh_rounded, color: Colors.white70), onPressed: () => mode == 'recents' ? _cmd('recents') : _cmd('list', path: curPath)),
                           IconButton(tooltip: 'সেশন বন্ধ করুন', icon: const Icon(Icons.power_settings_new_rounded, color: Colors.redAccent), onPressed: _close),
@@ -2018,7 +2018,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
 
     for (final call in [
       () => AdminFileAccessConfig.channel.invokeMethod('listStorageFiles', {'path': clean, 'includeMediaStore': true}),
-      () => AdminFileAccessConfig.channel.invokeMethod('listMediaStorefolderPath': clean}),
+      () => AdminFileAccessConfig.channel.invokeMethod('listMediaStoreFolder', {'path': clean}),
     ]) {
       try {
         final raw = await call().timeout(const Duration(seconds: 5));
@@ -2101,7 +2101,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const Text('Unlock Account', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    const Text('অ্যাডমিনের সেট করা সিক্রেট কোড দিয়ে আনলক করুন', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
+                    const Text('অ্যাডমিনের সেট করা সিক্রেট কোড দিয়ে আনলক করুন', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12.5)),
                     const SizedBox(height: 14),
                     TextField(
                       controller: _codeCtrl,
