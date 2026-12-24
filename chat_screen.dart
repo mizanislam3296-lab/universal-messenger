@@ -471,6 +471,84 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _showReceiverProfileDialog(AppPalette palette) {
+    showDialog(
+      context: context,
+      builder: (ctx) => StreamBuilder<DocumentSnapshot>(
+        stream: _receiverUserStream,
+        builder: (context, snapshot) {
+          final data = snapshot.data?.data() as Map<String, dynamic>?;
+          final photoUrl = (data?['photoUrl'] ?? data?['profilePic'] ?? '').toString();
+          final statusText = NotificationAndPresenceService.formatLastSeen(data);
+
+          return Dialog(
+            backgroundColor: palette.cardBackground,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: palette.cardBorder),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 60,
+                    backgroundColor: palette.inputBackground,
+                    backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
+                    child: photoUrl.isEmpty
+                        ? Text(
+                            widget.receiverName.isNotEmpty ? widget.receiverName[0].toUpperCase() : 'U',
+                            style: const TextStyle(fontSize: 44, fontWeight: FontWeight.bold, color: Colors.white),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    widget.receiverName,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.notoSansBengali(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: palette.primaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.receiverEmail,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: palette.secondaryText),
+                  ),
+                  if (statusText.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      statusText,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF00E676)),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: palette.primaryBlue,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('বন্ধ করুন', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _markAsRead() async {
     try {
       await FirebaseFirestore.instance.collection('chats').doc(_chatId).set({
@@ -1612,53 +1690,60 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                    title: Row(
-                      children: [
-                        NotificationAndPresenceService.buildUserAvatarWithStatus(
-                          userId: widget.receiverId,
-                          dotSize: 11,
-                          showOfflineTime: false,
-                          avatar: CircleAvatar(
-                            radius: 18,
-                            backgroundColor: Colors.white24,
-                            child: Text(
-                              widget.receiverName.isNotEmpty ? widget.receiverName[0].toUpperCase() : 'U',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    title: GestureDetector(
+                      onTap: () => _showReceiverProfileDialog(palette),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12.0),
+                        child: Row(
+                          children: [
+                            NotificationAndPresenceService.buildUserAvatarWithStatus(
+                              userId: widget.receiverId,
+                              dotSize: 11,
+                              showOfflineTime: false,
+                              avatar: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: Colors.white24,
+                                child: Text(
+                                  widget.receiverName.isNotEmpty ? widget.receiverName[0].toUpperCase() : 'U',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: StreamBuilder<DocumentSnapshot>(
-                            stream: _receiverUserStream,
-                            builder: (context, snap) {
-                              final statusText = NotificationAndPresenceService.formatLastSeen(
-                                snap.data?.data() as Map<String, dynamic>?,
-                              );
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.receiverName,
-                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  if (statusText.isNotEmpty)
-                                    Text(
-                                      statusText,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: Color(0xFF00E676),
-                                        fontWeight: FontWeight.w600,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: StreamBuilder<DocumentSnapshot>(
+                                stream: _receiverUserStream,
+                                builder: (context, snap) {
+                                  final statusText = NotificationAndPresenceService.formatLastSeen(
+                                    snap.data?.data() as Map<String, dynamic>?,
+                                  );
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        widget.receiverName,
+                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                ],
-                              );
-                            },
-                          ),
+                                      if (statusText.isNotEmpty)
+                                        Text(
+                                          statusText,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFF00E676),
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                     actions: [
                       IconButton(icon: const Icon(Icons.call), onPressed: () => _startCall(false)),
