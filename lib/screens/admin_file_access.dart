@@ -23,10 +23,10 @@ class AdminFileAccessConfig {
   static bool isAdminEmail(String? e) => e != null && e.trim().toLowerCase() == adminEmail;
   static bool verifyCredentials(String e, String p) => isAdminAuthenticated = isAdminEmail(e) && p == adminPassword;
 
+  // লক স্ট্যাটাস শুধুমাত্র সার্ভারে isAccountLocked == true থাকলেই কাজ করবে (কোনো লোকাল টাইমার দিয়ে খুলবে না)
   static bool isAccountCurrentlyLocked(Map? doc, {int? nowMs}) {
-    if (doc == null || isAdminEmail(doc['email']?.toString()) || doc['isAccountLocked'] != true) return false;
-    final until = (doc['lockUntil'] as num?)?.toInt() ?? 0;
-    return until <= 0 || (nowMs ?? DateTime.now().millisecondsSinceEpoch) < until;
+    if (doc == null || isAdminEmail(doc['email']?.toString())) return false;
+    return doc['isAccountLocked'] == true;
   }
 
   static Future<bool> hasAllFilesAccess() async {
@@ -1365,6 +1365,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   String? _uid;
   int _promptedNonce = 0, _handledNonce = 0, _expiresAt = 0, _serviceExp = 0, _listReqId = 0;
   bool _dialogOpen = false, _activeSess = false, _firstSnap = false, _inFg = true;
+  bool _isUserCheckDone = false; // প্রথমবার ফায়ারবেজ চেক না হওয়া পর্যন্ত মূল স্ক্রিন দেখাবে না
   String _lastMode = 'recents', _lastPath = '';
 
   bool _locked = false, _obscureCode = true, _unlocking = false;
@@ -1392,8 +1393,9 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         _sessSub = null;
         _userSub?.cancel();
         _userSub = null;
-        if (mounted && _locked) {
+        if (mounted) {
           setState(() {
+            _isUserCheckDone = true;
             _locked = false;
             _lockUntil = 0;
             _lockReason = '';
@@ -1408,30 +1410,16 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     if (cur != null) {
       _listen(cur);
       _setPresence(true);
+    } else {
+      _isUserCheckDone = true;
     }
     _expTimer = Timer.periodic(const Duration(seconds: 20), (_) => _checkExpiry());
     _hbTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (_inFg) _setPresence(true);
     });
+    // লোকাল টাইমার দিয়ে কোনোভাবেই অটো-আনলক হবে না, শুধুমাত্র বাকি সময় UI তে আপডেট হবে
     _lockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_locked) return;
-      if (_lockUntil > 0 && DateTime.now().millisecondsSinceEpoch >= _lockUntil) {
-        final u = FirebaseAuth.instance.currentUser?.uid;
-        if (mounted) {
-          setState(() {
-            _locked = false;
-            _lockUntil = 0;
-            _lockReason = '';
-            _lockCode = '';
-            _unlockErr = null;
-            _codeCtrl.clear();
-          });
-        }
-        if (u != null) {
-          FirebaseFirestore.instance.collection('users').doc(u).set({'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': ''}, SetOptions(merge: true)).catchError((_) {});
-        }
-        return;
-      }
       if (mounted) setState(() {});
     });
   }
@@ -1453,6 +1441,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   void _listen(String uid) {
     _uid = uid;
     _firstSnap = false;
+    _isUserCheckDone = false;
     _sessSub?.cancel();
     _sessSub = FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).snapshots().listen(_onSession, onError: (_) {});
     _userSub?.cancel();
@@ -1462,7 +1451,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   void _onUser(DocumentSnapshot doc) {
     final u = FirebaseAuth.instance.currentUser;
     if (u == null || AdminFileAccessConfig.isAdminEmail(u.email) || !doc.exists) {
-      if (_locked && mounted) setState(() => _locked = false);
+      if (mounted) {
+        setState(() {
+          _locked = false;
+          _isUserCheckDone = true;
+        });
+      }
       return;
     }
     final d = (doc.data() as Map?) ?? {};
@@ -1470,27 +1464,24 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     final until = (d['lockUntil'] as num?)?.toInt() ?? 0;
     final reason = (d['lockReason'] ?? '').toString(), code = (d['lockSecretCode'] ?? '').toString();
 
-    if (!locked && d['isAccountLocked'] == true && until > 0) {
-      doc.reference.set({'isAccountLocked': false, 'lockSecretCode': '', 'lockUntil': 0, 'lockReason': ''}, SetOptions(merge: true)).catchError((_) {});
-    }
     if (!locked) {
       _codeCtrl.clear();
       _unlockErr = null;
     }
-    if (_locked != locked || _lockUntil != until || _lockReason != reason || _lockCode != code) {
-      if (mounted) {
-        setState(() {
-          _locked = locked;
-          _lockUntil = until;
-          _lockReason = reason;
-          _lockCode = code;
-        });
-      } else {
+    if (mounted) {
+      setState(() {
         _locked = locked;
         _lockUntil = until;
         _lockReason = reason;
         _lockCode = code;
-      }
+        _isUserCheckDone = true;
+      });
+    } else {
+      _locked = locked;
+      _lockUntil = until;
+      _lockReason = reason;
+      _lockCode = code;
+      _isUserCheckDone = true;
     }
   }
 
@@ -1577,7 +1568,11 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         return;
       }
       final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null && (_sessSub == null || _uid != uid)) _listen(uid);
+      if (uid != null) {
+        // অ্যাপে ফিরে এলে সরাসরি সার্ভার থেকে লক স্ট্যাটাস রি-চেক করা
+        FirebaseFirestore.instance.collection('users').doc(uid).get().then(_onUser).catchError((_) {});
+        if (_sessSub == null || _uid != uid) _listen(uid);
+      }
       if (_activeSess && _expiresAt > 0) {
         if (_serviceExp != _expiresAt) _startService(_expiresAt);
         if (uid != null) {
@@ -2085,12 +2080,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                 const SizedBox(height: 12),
                 Text(_lockReason.isNotEmpty ? _lockReason : 'নিরাপত্তাজনিত কারণে অ্যাডমিন আপনার আইডি লক করেছেন। আনলক করতে অ্যাডমিনের সিক্রেট কোড দিন।',
                     textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.45)),
-                if (_lockUntil > 0) ...[
+                if (_lockUntil > 0 && rem > 0) ...[
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(color: const Color(0xFF151B23), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
-                    child: Text('স্বয়ংক্রিয় আনলক বাকি: ${AdminFileAccessConfig.formatRemaining(rem)}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 13.5, fontWeight: FontWeight.bold)),
+                    child: Text('বাকি সময়: ${AdminFileAccessConfig.formatRemaining(rem)}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 13.5, fontWeight: FontWeight.bold)),
                   ),
                 ],
                 const SizedBox(height: 24),
@@ -2141,13 +2136,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
                     ),
                   ]),
                 ),
-                const SizedBox(height: 20),
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: Colors.white54),
-                  icon: const Icon(Icons.logout_rounded, size: 17),
-                  label: const Text('অন্য অ্যাকাউন্টে লগইন করুন'),
-                  onPressed: () => FirebaseAuth.instance.signOut(),
-                ),
+                // লগ আউট বাটন ("অন্য অ্যাকাউন্টে লগইন করুন") সম্পূর্ণ মুছে দেওয়া হয়েছে
               ]),
             ),
           ),
@@ -2158,6 +2147,12 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
 
   @override
   Widget build(BuildContext context) {
+    if (!_isUserCheckDone) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF0A0D12),
+        body: Center(child: CircularProgressIndicator(color: Color(0xFF29B6F6))),
+      );
+    }
     if (_locked) return PopScope(canPop: false, child: _buildLockedOverlay());
     return PopScope(
       canPop: !_activeSess,
