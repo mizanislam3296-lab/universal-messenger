@@ -1204,6 +1204,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _swapViews = false;
   String? _agoraError;
 
+  // ছোট প্রিভিউ স্ক্রিন যেকোনো জায়গায় ড্র্যাগ ও আটকানোর জন্য
+  double? _pipLeft;
+  double? _pipTop;
+
   String? get _effectiveCallDocId =>
       widget.callDocId ?? widget.receiverIdForCleanup;
 
@@ -1406,13 +1410,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             if (_cleanedUp || _isHangingUp) return;
             _agoraJoined = true;
             await _restoreCallAudioRouting();
-            try {
-              if (_isCameraOn) {
-                await _engine?.enableLocalVideo(true);
-                await _engine?.muteLocalVideoStream(false);
-                await _engine?.startPreview();
-              }
-            } catch (_) {}
             if (mounted) {
               setState(() => _agoraError = null);
             }
@@ -1487,14 +1484,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ),
       );
 
-      step = 'audio';
-      await engine.enableAudio();
-      await engine.enableLocalAudio(true);
-      await engine.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
-      try {
-        await engine.setDefaultAudioRouteToSpeakerphone(_isSpeakerOn);
-      } catch (_) {}
-
+      // ক্যামেরা দ্রুত দেখানোর জন্য ভিডিও প্রিভিউ আগে চালু করা হচ্ছে
       step = 'video';
       await engine.enableVideo();
       await engine.setVideoEncoderConfiguration(
@@ -1517,6 +1507,14 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
       _engineReady = true;
       if (mounted) setState(() {});
+
+      step = 'audio';
+      await engine.enableAudio();
+      await engine.enableLocalAudio(true);
+      await engine.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
+      try {
+        await engine.setDefaultAudioRouteToSpeakerphone(_isSpeakerOn);
+      } catch (_) {}
 
       step = 'join';
       final token = _AgoraTokenBuilder.buildRtcToken(
@@ -2626,6 +2624,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     final palette = AppTheme.of(context);
     final isDark = palette.isDark;
     final screenSize = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
     final isPipMode = screenSize.width < 280 || screenSize.height < 360;
     final showControls = !isPipMode && _controlsShown;
 
@@ -2637,6 +2636,18 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     final doodleColor = isDark
         ? Colors.white.withOpacity(0.035)
         : palette.primaryBlue.withOpacity(0.06);
+
+    const double pipWidth = 112;
+    const double pipHeight = 164;
+    final double defaultLeft = screenSize.width - pipWidth - 16;
+    final double defaultTop =
+        screenSize.height - pipHeight - (showControls ? 112 : 28);
+    final double currentLeft = (_pipLeft ?? defaultLeft)
+        .clamp(8.0, (screenSize.width - pipWidth - 8.0).clamp(8.0, 9999.0));
+    final double currentTop = (_pipTop ?? defaultTop).clamp(
+        padding.top + 8.0,
+        (screenSize.height - pipHeight - padding.bottom - 8.0)
+            .clamp(padding.top + 8.0, 9999.0));
 
     return PopScope(
       canPop: _allowPop,
@@ -2740,15 +2751,32 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
                   _hasRemoteVideo &&
                   !_isScreenSharing)
                 Positioned(
-                  right: 16,
-                  bottom: showControls ? 112 : 28,
+                  left: currentLeft,
+                  top: currentTop,
                   child: GestureDetector(
                     onTap: () => setState(() => _swapViews = !_swapViews),
+                    onPanUpdate: (details) {
+                      setState(() {
+                        _pipLeft = (currentLeft + details.delta.dx).clamp(
+                          8.0,
+                          (screenSize.width - pipWidth - 8.0)
+                              .clamp(8.0, 9999.0),
+                        );
+                        _pipTop = (currentTop + details.delta.dy).clamp(
+                          padding.top + 8.0,
+                          (screenSize.height -
+                                  pipHeight -
+                                  padding.bottom -
+                                  8.0)
+                              .clamp(padding.top + 8.0, 9999.0),
+                        );
+                      });
+                    },
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
-                        width: 112,
-                        height: 164,
+                        width: pipWidth,
+                        height: pipHeight,
                         decoration: BoxDecoration(
                           color: Colors.black,
                           border: Border.all(color: Colors.white38, width: 1.5),
