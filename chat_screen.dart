@@ -1385,29 +1385,42 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _deleteMessage(DocumentSnapshot doc) async {
     try {
-      await doc.reference.delete();
-      final latestSnap = await FirebaseFirestore.instance
-          .collection('chats')
-          .doc(_chatId)
-          .collection('messages')
-          .orderBy('timestamp', descending: true)
-          .limit(1)
-          .get();
-      String newLastMsg = '', newType = 'text';
-      if (latestSnap.docs.isNotEmpty) {
-        final d = latestSnap.docs.first.data();
-        final t = (d['type'] ?? 'text').toString();
-        newType = t;
-        newLastMsg = (t == 'text' || t == 'call' || t == 'quick_reaction')
-            ? _normalizeSpaces((d['text'] ?? '').toString())
-            : (t == 'video' ? '🎥 ভিডিও' : '📎 ${d['fileName'] ?? 'File'}');
+      final data = doc.data() as Map<String, dynamic>;
+      final type = (data['type'] ?? 'text').toString();
+      final fileName = (data['fileName'] ?? data['text'] ?? '').toString();
+      final isVideo = data['isVideo'] == true;
+
+      String systemText = 'You deleted this file';
+      if (type == 'call') {
+        systemText = isVideo ? 'You deleted a video call' : 'You deleted a voice call';
+      } else if (type == 'image') {
+        systemText = 'You deleted an image';
+      } else if (type == 'video') {
+        systemText = 'You deleted a video';
+      } else if (fileName.isNotEmpty) {
+        systemText = 'You deleted $fileName';
       }
-      await FirebaseFirestore.instance
-          .collection('chats')
-          .doc(_chatId)
-          .set({'lastMessage': newLastMsg, 'lastMessageType': newType}, SetOptions(merge: true));
+
+      // ১. ডিলিট হওয়ার নোটিফিকেশনটি সিস্টেম মেসেজ হিসেবে চ্যাটে পাঠানো
+      await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').add({
+        'senderId': _currentUser.uid,
+        'receiverId': widget.receiverId,
+        'text': systemText,
+        'type': 'system_delete_notification',
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      // ২. অরিজিনাল মেসেজটি মুছে ফেলা
+      await doc.reference.delete();
+
+      // ৩. চ্যাটে সর্বশেষ মেসেজের সামারি আপডেট করা
+      await _updateChatSummary(systemText, messageType: 'system_delete_notification');
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ডিলিট করতে সমস্যা হয়েছে: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ডিলিট করতে সমস্যা হয়েছে: $e')),
+        );
+      }
     }
   }
 
@@ -1867,6 +1880,30 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
                                   if (type == 'system_reaction') {
                                     return const SizedBox.shrink();
+                                  }
+
+                                  if (type == 'system_delete_notification') {
+                                    return Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 16.0),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
+                                          decoration: BoxDecoration(
+                                            color: palette.inputBackground.withOpacity(0.7),
+                                            borderRadius: BorderRadius.circular(16),
+                                            border: Border.all(color: palette.cardBorder),
+                                          ),
+                                          child: Text(
+                                            _normalizeSpaces((data['text'] ?? '').toString()),
+                                            style: GoogleFonts.notoSansBengali(
+                                              fontSize: 11,
+                                              color: palette.secondaryText,
+                                              fontStyle: FontStyle.italic,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
                                   }
 
                                   final isMe = data['senderId'] == _currentUser.uid;
