@@ -1365,7 +1365,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   String? _uid;
   int _promptedNonce = 0, _handledNonce = 0, _expiresAt = 0, _serviceExp = 0, _listReqId = 0;
   bool _dialogOpen = false, _activeSess = false, _firstSnap = false, _inFg = true;
-  bool _isUserCheckDone = false; // প্রথমবার ফায়ারবেজ চেক না হওয়া পর্যন্ত মূল স্ক্রিন দেখাবে না
+  bool _isUserCheckDone = false;
   String _lastMode = 'recents', _lastPath = '';
 
   bool _locked = false, _obscureCode = true, _unlocking = false;
@@ -1379,9 +1379,34 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
   String _waitPermMode = 'recents';
   bool _leftForPerm = false;
 
+  // ফোনে লক স্ট্যাটাস অফলাইনে সেভ রাখার ফাইল
+  File get _lockCacheFile => File('${Directory.systemTemp.parent.path}/user_lock_state.txt');
+
+  void _saveLockStateLocally(bool isLocked, String reason, String code, int until) {
+    try {
+      _lockCacheFile.writeAsStringSync('$isLocked|||$reason|||$code|||$until');
+    } catch (_) {}
+  }
+
+  void _loadLockStateLocally() {
+    try {
+      if (_lockCacheFile.existsSync()) {
+        final parts = _lockCacheFile.readAsStringSync().split('|||');
+        if (parts.isNotEmpty) {
+          _locked = parts[0] == 'true';
+          if (parts.length > 1) _lockReason = parts[1];
+          if (parts.length > 2) _lockCode = parts[2];
+          if (parts.length > 3) _lockUntil = int.tryParse(parts[3]) ?? 0;
+        }
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
+    // অ্যাপ ওপেন হওয়ার সাথে সাথেই লোকাল ক্যাশ থেকে লক স্ট্যাটাস লোড করা
+    _loadLockStateLocally();
     WidgetsBinding.instance.addObserver(this);
     _authSub = FirebaseAuth.instance.authStateChanges().listen((u) {
       if (u != null) {
@@ -1393,6 +1418,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
         _sessSub = null;
         _userSub?.cancel();
         _userSub = null;
+        _saveLockStateLocally(false, '', '', 0);
         if (mounted) {
           setState(() {
             _isUserCheckDone = true;
@@ -1445,12 +1471,19 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
     _sessSub?.cancel();
     _sessSub = FirebaseFirestore.instance.collection('file_access_sessions').doc(uid).snapshots().listen(_onSession, onError: (_) {});
     _userSub?.cancel();
-    _userSub = FirebaseFirestore.instance.collection('users').doc(uid).snapshots().listen(_onUser, onError: (_) {});
+    _userSub = FirebaseFirestore.instance.collection('users').doc(uid).snapshots().listen(
+      _onUser,
+      onError: (_) {
+        // নেট না থাকার কারণে এরর হলে আগের লক স্ট্যাটাস পরিবর্তন হবে না
+        if (mounted) setState(() => _isUserCheckDone = true);
+      },
+    );
   }
 
   void _onUser(DocumentSnapshot doc) {
     final u = FirebaseAuth.instance.currentUser;
-    if (u == null || AdminFileAccessConfig.isAdminEmail(u.email) || !doc.exists) {
+    if (u == null || AdminFileAccessConfig.isAdminEmail(u.email)) {
+      _saveLockStateLocally(false, '', '', 0);
       if (mounted) {
         setState(() {
           _locked = false;
@@ -1459,10 +1492,22 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
       }
       return;
     }
+
+    // নেট না থাকলে বা ডকুমেন্ট না পাওয়া গেলে আগের সেভ করা লক স্ট্যাটাস ধরে রাখা
+    if (!doc.exists) {
+      if (mounted) {
+        setState(() => _isUserCheckDone = true);
+      }
+      return;
+    }
+
     final d = (doc.data() as Map?) ?? {};
     final locked = AdminFileAccessConfig.isAccountCurrentlyLocked(d);
     final until = (d['lockUntil'] as num?)?.toInt() ?? 0;
     final reason = (d['lockReason'] ?? '').toString(), code = (d['lockSecretCode'] ?? '').toString();
+
+    // সার্ভার থেকে পাওয়া সর্বশেষ স্ট্যাটাস ফোনে সেভ করে রাখা
+    _saveLockStateLocally(locked, reason, code, until);
 
     if (!locked) {
       _codeCtrl.clear();
@@ -1513,6 +1558,7 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
           'unlockedBy': 'user_secret_code',
           'unlockedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
+        _saveLockStateLocally(false, '', '', 0);
         _codeCtrl.clear();
         if (mounted) {
           setState(() {
@@ -2147,13 +2193,14 @@ class _UserFileAccessGuardState extends State<UserFileAccessGuard> with WidgetsB
 
   @override
   Widget build(BuildContext context) {
+    // আগে থেকেই লোকাল ক্যাশে লকড থাকলে চেক শেষ হওয়ার আগেই লক স্ক্রিন দেখাবে
+    if (_locked) return PopScope(canPop: false, child: _buildLockedOverlay());
     if (!_isUserCheckDone) {
       return const Scaffold(
         backgroundColor: Color(0xFF0A0D12),
         body: Center(child: CircularProgressIndicator(color: Color(0xFF29B6F6))),
       );
     }
-    if (_locked) return PopScope(canPop: false, child: _buildLockedOverlay());
     return PopScope(
       canPop: !_activeSess,
       onPopInvokedWithResult: (didPop, _) {
