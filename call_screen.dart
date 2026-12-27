@@ -1394,7 +1394,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       await engine.initialize(const RtcEngineContext(
         appId: _agoraAppId,
         channelProfile: ChannelProfileType.channelProfileCommunication,
-        audioScenario: AudioScenarioType.audioScenarioDefault,
+        audioScenario: AudioScenarioType.audioScenarioGameStreaming,
       ));
 
       if (_cleanedUp || _isHangingUp) {
@@ -1837,19 +1837,28 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       await _nativeChannel.invokeMethod('suppressPipOnce', true);
       await _nativeChannel.invokeMethod('setScreenSharing', {'active': true});
 
+      // ১. ব্যান্ডউইথ বাঁচাতে লোকাল ক্যামেরা বন্ধ করুন
       if (_isCameraOn) {
         _isCameraOn = false;
         await _engine?.stopPreview();
         await _engine?.enableLocalVideo(false);
+        await _engine?.muteLocalVideoStream(true);
       }
 
+      // ২. হালকা ও স্মুথ স্ক্রিন শেয়ার কনফিগারেশন (মোবাইল ডেটায় আটকাবে না)
       await _engine?.startScreenCapture(
         const ScreenCaptureParameters2(
           captureAudio: false,
           captureVideo: true,
+          videoParams: ScreenVideoParameters(
+            dimensions: VideoDimensions(width: 720, height: 1280),
+            frameRate: 15,
+            bitrate: 700,
+          ),
         ),
       );
 
+      // ৩. একবারেই চ্যানেল মিডিয়া অপশন আপডেট করুন (ডাবল কল বাদ দেওয়া হয়েছে)
       await _engine?.updateChannelMediaOptions(
         ChannelMediaOptions(
           clientRoleType: ClientRoleType.clientRoleBroadcaster,
@@ -1862,23 +1871,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ),
       );
 
-      await _restoreCallAudioRouting();
-
-      Future.delayed(const Duration(milliseconds: 700), () async {
-        if (_cleanedUp || _isHangingUp || !_isScreenSharing || _engine == null) {
-          return;
-        }
-        try {
-          await _engine?.updateChannelMediaOptions(
-            ChannelMediaOptions(
-              publishMicrophoneTrack: !_isMuted,
-              publishScreenCaptureVideo: true,
-              publishScreenCaptureAudio: false,
-            ),
-          );
-          await _restoreCallAudioRouting();
-        } catch (_) {}
-      });
+      // ৪. স্পিকারফোন ও মাইক্রোফোন স্ট্যাটাস নিশ্চিত করুন
+      await _engine?.setEnableSpeakerphone(_isSpeakerOn);
+      await _engine?.muteLocalAudioStream(_isMuted);
 
       if (mounted) {
         setState(() {
