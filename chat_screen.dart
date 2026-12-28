@@ -1387,34 +1387,51 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final data = doc.data() as Map<String, dynamic>;
       final type = (data['type'] ?? 'text').toString();
-      final fileName = (data['fileName'] ?? data['text'] ?? '').toString();
-      final isVideo = data['isVideo'] == true;
+      final isVideoCall = data['isVideo'] == true;
+      final myName = (_currentUser.displayName ?? _currentUser.email ?? 'Someone').trim();
 
-      String systemText = 'You deleted this file';
+      String deletedType = 'text';
       if (type == 'call') {
-        systemText = isVideo ? 'You deleted a video call' : 'You deleted a voice call';
+        deletedType = isVideoCall ? 'video call' : 'voice call';
       } else if (type == 'image') {
-        systemText = 'You deleted an image';
+        deletedType = 'picture';
       } else if (type == 'video') {
-        systemText = 'You deleted a video';
-      } else if (fileName.isNotEmpty) {
-        systemText = 'You deleted $fileName';
+        deletedType = 'video';
+      } else if (type == 'audio') {
+        deletedType = 'audio';
+      } else if (type == 'pdf' || type == 'file') {
+        deletedType = 'file';
+      } else {
+        deletedType = 'text';
       }
 
-      // ১. ডিলিট হওয়ার নোটিফিকেশনটি সিস্টেম মেসেজ হিসেবে চ্যাটে পাঠানো
-      await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').add({
-        'senderId': _currentUser.uid,
-        'receiverId': widget.receiverId,
-        'text': systemText,
-        'type': 'system_delete_notification',
-        'timestamp': FieldValue.serverTimestamp(),
+      // ডকুমেন্ট মুছে নিচে না পাঠিয়ে ঠিক একই জায়গায় ডিলিটেড স্ট্যাটাস আপডেট করা হচ্ছে
+      await doc.reference.update({
+        'isDeleted': true,
+        'deletedType': deletedType,
+        'deletedBy': _currentUser.uid,
+        'deletedByName': myName,
+        'text': '',
+        'fileUrl': '',
+        'fileName': '',
+        'fileSize': '',
+        'reactions': FieldValue.delete(),
       });
 
-      // ২. অরিজিনাল মেসেজটি মুছে ফেলা
-      await doc.reference.delete();
+      final latestSnap = await FirebaseFirestore.instance
+          .collection('chats')
+          .doc(_chatId)
+          .collection('messages')
+          .orderBy('timestamp', descending: true)
+          .limit(1)
+          .get();
 
-      // ৩. চ্যাটে সর্বশেষ মেসেজের সামারি আপডেট করা
-      await _updateChatSummary(systemText, messageType: 'system_delete_notification');
+      if (latestSnap.docs.isNotEmpty && latestSnap.docs.first.id == doc.id) {
+        await FirebaseFirestore.instance.collection('chats').doc(_chatId).set({
+          'lastMessage': '$myName deleted a $deletedType',
+          'lastMessageType': 'deleted',
+        }, SetOptions(merge: true));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1435,8 +1452,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _formatTime(Timestamp? timestamp) {
     if (timestamp == null) return '...';
     final dt = timestamp.toDate();
+    final dateStr =
+        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
     final hour = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    return '$hour:${dt.minute.toString().padLeft(2, '0')} ${dt.hour >= 12 ? 'PM' : 'AM'}';
+    final timeStr =
+        '$hour:${dt.minute.toString().padLeft(2, '0')} ${dt.hour >= 12 ? 'PM' : 'AM'}';
+    return '$dateStr, $timeStr';
   }
 
   Widget _buildMessageContent(
@@ -1445,7 +1466,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     Color textColor,
     Color subTextColor,
     AppPalette palette,
+    bool isMe,
   ) {
+    if (data['isDeleted'] == true) {
+      final deletedType = (data['deletedType'] ?? 'text').toString();
+      final deletedByName = (data['deletedByName'] ?? widget.receiverName).toString().trim();
+      final who = isMe ? 'You' : (deletedByName.isNotEmpty ? deletedByName : widget.receiverName);
+
+      return Text(
+        '$who deleted a $deletedType',
+        style: GoogleFonts.notoSansBengali(
+          fontSize: 14,
+          fontStyle: FontStyle.italic,
+          color: subTextColor,
+        ),
+      );
+    }
+
     final type = (data['type'] ?? 'text').toString();
     final text = _normalizeSpaces((data['text'] ?? '').toString());
     final fileUrl = (data['fileUrl'] ?? '').toString();
@@ -1860,7 +1897,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               final latestTexts = <String, String>{};
                               for (final mDoc in messages) {
                                 final mData = mDoc.data() as Map<String, dynamic>;
-                                if ((mData['type'] ?? 'text') == 'text') {
+                                if ((mData['type'] ?? 'text') == 'text' && mData['isDeleted'] != true) {
                                   latestTexts[mDoc.id] = _normalizeSpaces((mData['text'] ?? '').toString());
                                 }
                               }
@@ -1878,40 +1915,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   final data = doc.data() as Map<String, dynamic>;
                                   final type = (data['type'] ?? 'text').toString();
 
-                                  if (type == 'system_reaction') {
+                                  // পুরোনো সিস্টেম নোটিফিকেশন হাইড করে রাখা হচ্ছে
+                                  if (type == 'system_reaction' || type == 'system_delete_notification') {
                                     return const SizedBox.shrink();
                                   }
 
-                                  if (type == 'system_delete_notification') {
-                                    return Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 16.0),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
-                                          decoration: BoxDecoration(
-                                            color: palette.inputBackground.withOpacity(0.7),
-                                            borderRadius: BorderRadius.circular(16),
-                                            border: Border.all(color: palette.cardBorder),
-                                          ),
-                                          child: Text(
-                                            _normalizeSpaces((data['text'] ?? '').toString()),
-                                            style: GoogleFonts.notoSansBengali(
-                                              fontSize: 11,
-                                              color: palette.secondaryText,
-                                              fontStyle: FontStyle.italic,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }
-
                                   final isMe = data['senderId'] == _currentUser.uid;
+                                  final isDeleted = data['isDeleted'] == true;
                                   final time = _formatTime(data['timestamp'] as Timestamp?);
                                   final isSeen = data['isSeen'] == true;
                                   final isEdited = data['isEdited'] == true;
                                   final isCallMsg = type == 'call';
-                                  final isQuickReaction = type == 'quick_reaction';
+                                  final isQuickReaction = type == 'quick_reaction' && !isDeleted;
                                   final replyData = data['replyTo'] as Map<String, dynamic>?;
                                   final replyId = (replyData?['id'] ?? '').toString();
                                   final resolvedReplyText = replyData == null
@@ -1925,7 +1940,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
                                   return Dismissible(
                                     key: ValueKey(doc.id),
-                                    direction: DismissDirection.horizontal,
+                                    direction: isDeleted ? DismissDirection.none : DismissDirection.horizontal,
                                     confirmDismiss: (_) async {
                                       _selectReplyMessage(doc.id, data, isMe);
                                       return false;
@@ -1958,8 +1973,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                                         children: [
                                           GestureDetector(
-                                            onLongPress: () =>
-                                                _showMessengerMessageMenu(doc, data, isMe, theme.accentColor, palette),
+                                            onLongPress: isDeleted
+                                                ? null
+                                                : () => _showMessengerMessageMenu(doc, data, isMe, theme.accentColor, palette),
                                             child: isQuickReaction
                                                 ? Padding(
                                                     padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -2072,7 +2088,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                     child: Column(
                                                       crossAxisAlignment: CrossAxisAlignment.start,
                                                       children: [
-                                                        if (replyData != null)
+                                                        if (replyData != null && !isDeleted)
                                                           Container(
                                                             margin: const EdgeInsets.only(bottom: 6),
                                                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -2115,13 +2131,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                           bubbleTextColor,
                                                           metaTextColor,
                                                           palette,
+                                                          isMe,
                                                         ),
                                                         const SizedBox(height: 4),
                                                         Row(
                                                           mainAxisSize: MainAxisSize.min,
                                                           mainAxisAlignment: MainAxisAlignment.end,
                                                           children: [
-                                                            if (isEdited)
+                                                            if (isEdited && !isDeleted)
                                                               Padding(
                                                                 padding: const EdgeInsets.only(right: 5),
                                                                 child: Text(
@@ -2134,7 +2151,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                                 ),
                                                               ),
                                                             Text(time, style: TextStyle(fontSize: 10, color: metaTextColor)),
-                                                            if (isMe && !isCallMsg) ...[
+                                                            if (isMe && !isCallMsg && !isDeleted) ...[
                                                               const SizedBox(width: 4),
                                                               Icon(
                                                                 isSeen ? Icons.done_all_rounded : Icons.check_rounded,
@@ -2157,7 +2174,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                     ),
                                                   ),
                                           ),
-                                          _buildReactionBadges(doc, data, isMe, theme.accentColor, palette),
+                                          if (!isDeleted)
+                                            _buildReactionBadges(doc, data, isMe, theme.accentColor, palette),
                                         ],
                                       ),
                                     ),
