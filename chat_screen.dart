@@ -19,6 +19,28 @@ import 'package:universal_messenger/theme/app_theme.dart';
 
 class _UploadCancelledException implements Exception {}
 
+class _PendingUploadItem {
+  final String id;
+  final File file;
+  final String fileName;
+  final String fileSize;
+  final String fileType;
+  final CancelToken cancelToken;
+  final Map<String, dynamic>? replyTo;
+  double progress;
+
+  _PendingUploadItem({
+    required this.id,
+    required this.file,
+    required this.fileName,
+    required this.fileSize,
+    required this.fileType,
+    required this.cancelToken,
+    this.replyTo,
+    this.progress = 0.0,
+  });
+}
+
 class _NativeChatInputController {
   MethodChannel? _channel;
   String _text = '';
@@ -336,11 +358,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final Set<String> _markedSeenIds = {};
   String? _lastMarkedLatestMsgId;
 
-  bool _isUploading = false;
-  double _uploadProgress = 0.0;
-  String _uploadingFileName = '', _uploadingFileSize = '';
-  int _uploadingCurrentIndex = 0, _uploadingTotalCount = 0;
-  CancelToken? _uploadCancelToken;
+  // ইনলাইন আপলোড বাবলের জন্য লিস্ট
+  final List<_PendingUploadItem> _pendingUploads = [];
 
   bool _isTyping = false, _hasInputText = false;
   Timer? _typingTimer;
@@ -457,8 +476,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (NotificationAndPresenceService.activeChatId == _chatId) {
       NotificationAndPresenceService.activeChatId = null;
     }
-    if (_uploadCancelToken != null && !_uploadCancelToken!.isCancelled) {
-      _uploadCancelToken!.cancel('Chat screen closed');
+    for (final item in _pendingUploads) {
+      if (!item.cancelToken.isCancelled) {
+        item.cancelToken.cancel('Chat screen closed');
+      }
     }
     _typingTimer?.cancel();
     _scrollController.removeListener(_onScroll);
@@ -1019,9 +1040,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _cancelUpload() {
-    if (_uploadCancelToken != null && !_uploadCancelToken!.isCancelled) {
-      _uploadCancelToken!.cancel('User cancelled upload');
+  void _cancelSingleUpload(_PendingUploadItem item) {
+    if (!item.cancelToken.isCancelled) {
+      item.cancelToken.cancel('User cancelled upload');
+    }
+    if (mounted) {
+      setState(() => _pendingUploads.removeWhere((e) => e.id == item.id));
     }
   }
 
@@ -1053,6 +1077,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     required String fileName,
     required String fileType,
     required CancelToken cancelToken,
+    required void Function(double) onProgress,
   }) async {
     final totalBytes = await file.length();
     if (totalBytes <= 0) throw Exception('খালি ফাইল আপলোড করা যাবে না।');
@@ -1074,7 +1099,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             data: formData,
             cancelToken: cancelToken,
             onSendProgress: (sent, total) {
-              if (total > 0 && mounted) setState(() => _uploadProgress = (sent / total).clamp(0.0, 1.0));
+              if (total > 0) onProgress((sent / total).clamp(0.0, 1.0));
             },
           );
           final url = response.data['secure_url']?.toString() ?? '';
@@ -1113,9 +1138,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 'Content-Range': 'bytes $start-$end/$totalBytes',
               }),
               onSendProgress: (sent, total) {
-                if (total > 0 && mounted) {
+                if (total > 0) {
                   final uploadedSoFar = start + ((sent / total).clamp(0.0, 1.0) * chunkBytes.length);
-                  setState(() => _uploadProgress = (uploadedSoFar / totalBytes).clamp(0.0, 1.0));
+                  onProgress((uploadedSoFar / totalBytes).clamp(0.0, 1.0));
                 }
               },
             );
@@ -1125,7 +1150,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           finalUrl = chunkResponse.data['secure_url'].toString();
         }
         offset += chunkBytes.length;
-        if (mounted) setState(() => _uploadProgress = (offset / totalBytes).clamp(0.0, 1.0));
+        onProgress((offset / totalBytes).clamp(0.0, 1.0));
       }
       if (finalUrl.isEmpty) throw Exception('ফাইল লিংক পাওয়া যায়নি।');
       return finalUrl;
@@ -1135,10 +1160,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pickAndSendFile() async {
-    if (_isUploading) return;
     try {
       final res = await FilePicker.platform.pickFiles(type: FileType.any, allowMultiple: true);
-      final pickedList = (res?.files ?? <PlatformFile>[]).where((f) => f.path != null && f.path!.isNotEmpty).toList();
+      final pickedList = (res?.files ?? <PlatformFile>[])
+          .where((f) => f.path != null && f.path!.isNotEmpty)
+          .toList();
       if (pickedList.isEmpty) return;
 
       final validFiles = <PlatformFile>[], oversizedNames = <String>[];
@@ -1161,70 +1187,78 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (validFiles.isEmpty) return;
 
       Map<String, dynamic>? replyPayload = _replyingTo;
-      final cancelToken = CancelToken();
+      if (_replyingTo != null && mounted) setState(() => _replyingTo = null);
 
-      setState(() {
-        _isUploading = true;
-        _uploadProgress = 0.0;
-        _uploadingCurrentIndex = 0;
-        _uploadingTotalCount = validFiles.length;
-        _uploadCancelToken = cancelToken;
-        _replyingTo = null;
-      });
-
-      for (int i = 0; i < validFiles.length; i++) {
-        if (cancelToken.isCancelled) throw _UploadCancelledException();
-        final pickedFile = validFiles[i];
-        final file = File(pickedFile.path!);
-        final fileName = pickedFile.name;
-        final fileSize = _formatFileSize(await file.length());
-        final fileType = _detectFileType(fileName);
-
-        if (mounted) {
-          setState(() {
-            _uploadingCurrentIndex = i + 1;
-            _uploadProgress = 0.0;
-            _uploadingFileName = fileName;
-            _uploadingFileSize = fileSize;
-          });
-        }
-
-        final downloadUrl = await _uploadFileToCloudinary(
+      for (final pf in validFiles) {
+        final file = File(pf.path!);
+        final len = await file.length();
+        final item = _PendingUploadItem(
+          id: 'pending_${DateTime.now().millisecondsSinceEpoch}_${math.Random().nextInt(9999)}',
           file: file,
-          fileName: fileName,
-          fileType: fileType,
-          cancelToken: cancelToken,
+          fileName: pf.name,
+          fileSize: _formatFileSize(len),
+          fileType: _detectFileType(pf.name),
+          cancelToken: CancelToken(),
+          replyTo: replyPayload,
         );
-        if (cancelToken.isCancelled) throw _UploadCancelledException();
-
-        await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').add({
-          'senderId': _currentUser.uid,
-          'receiverId': widget.receiverId,
-          'text': fileName,
-          'type': fileType,
-          'fileUrl': downloadUrl,
-          'fileName': fileName,
-          'fileSize': fileSize,
-          'isSeen': false,
-          'isEdited': false,
-          if (replyPayload != null) 'replyTo': replyPayload,
-          'timestamp': FieldValue.serverTimestamp(),
-        });
         replyPayload = null;
 
-        await _updateChatSummary(
-          fileType == 'video' ? '🎥 ভিডিও' : (fileType == 'audio' ? '🎵 $fileName' : '📎 $fileName'),
-          messageType: fileType,
-        );
-        FcmPushService.sendPushToUser(
-          receiverId: widget.receiverId,
-          title: _currentUser.displayName ?? _currentUser.email ?? 'নতুন মেসেজ',
-          body: fileType == 'image'
-              ? '📷 একটি ছবি পাঠিয়েছেন'
-              : (fileType == 'video' ? '🎥 একটি ভিডিও পাঠিয়েছেন' : (fileType == 'audio' ? '🎵 $fileName' : '📎 $fileName')),
-          chatId: _chatId,
+        if (mounted) setState(() => _pendingUploads.insert(0, item));
+        _startSingleUpload(item);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ফাইল সিলেক্ট করতে সমস্যা হয়েছে: $e')),
         );
       }
+    }
+  }
+
+  Future<void> _startSingleUpload(_PendingUploadItem item) async {
+    try {
+      final downloadUrl = await _uploadFileToCloudinary(
+        file: item.file,
+        fileName: item.fileName,
+        fileType: item.fileType,
+        cancelToken: item.cancelToken,
+        onProgress: (p) {
+          if (mounted) setState(() => item.progress = p);
+        },
+      );
+      if (item.cancelToken.isCancelled) return;
+
+      await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').add({
+        'senderId': _currentUser.uid,
+        'receiverId': widget.receiverId,
+        'text': item.fileName,
+        'type': item.fileType,
+        'fileUrl': downloadUrl,
+        'fileName': item.fileName,
+        'fileSize': item.fileSize,
+        'isSeen': false,
+        'isEdited': false,
+        if (item.replyTo != null) 'replyTo': item.replyTo,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      await _updateChatSummary(
+        item.fileType == 'video'
+            ? '🎥 ভিডিও'
+            : (item.fileType == 'audio' ? '🎵 ${item.fileName}' : '📎 ${item.fileName}'),
+        messageType: item.fileType,
+      );
+
+      FcmPushService.sendPushToUser(
+        receiverId: widget.receiverId,
+        title: _currentUser.displayName ?? _currentUser.email ?? 'নতুন মেসেজ',
+        body: item.fileType == 'image'
+            ? '📷 একটি ছবি পাঠিয়েছেন'
+            : (item.fileType == 'video'
+                ? '🎥 একটি ভিডিও পাঠিয়েছেন'
+                : (item.fileType == 'audio' ? '🎵 ${item.fileName}' : '📎 ${item.fileName}')),
+        chatId: _chatId,
+      );
     } on _UploadCancelledException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1234,23 +1268,124 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (e) {
       if (!mounted) return;
       final cancelled = e is DioException && CancelToken.isCancel(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(cancelled ? 'ফাইল আপলোড বাতিল করা হয়েছে' : 'ফাইল পাঠাতে সমস্যা হয়েছে: $e'),
-        backgroundColor: cancelled ? null : Colors.red.shade700,
-      ));
+      if (!cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('ফাইল পাঠাতে সমস্যা হয়েছে: $e'),
+          backgroundColor: Colors.red.shade700,
+        ));
+      }
     } finally {
       if (mounted) {
-        setState(() {
-          _isUploading = false;
-          _uploadProgress = 0.0;
-          _uploadingFileName = '';
-          _uploadingFileSize = '';
-          _uploadingCurrentIndex = 0;
-          _uploadingTotalCount = 0;
-          _uploadCancelToken = null;
-        });
+        setState(() => _pendingUploads.removeWhere((e) => e.id == item.id));
       }
     }
+  }
+
+  Widget _buildPendingUploadBubble(_PendingUploadItem item, _ResolvedChatTheme theme) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.all(6),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.72),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [theme.sentBubbleStart, theme.sentBubbleEnd],
+          ),
+          border: Border.all(color: theme.sentBubbleBorder, width: 1.0),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomLeft: Radius.circular(16),
+            bottomRight: Radius.circular(4),
+          ),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (item.fileType == 'image')
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  item.file,
+                  width: 220,
+                  height: 220,
+                  fit: BoxFit.cover,
+                ),
+              )
+            else
+              Container(
+                width: 220,
+                height: item.fileType == 'video' ? 155 : 70,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      item.fileType == 'video'
+                          ? Icons.movie_rounded
+                          : (item.fileType == 'audio' ? Icons.audiotrack_rounded : Icons.insert_drive_file),
+                      color: Colors.white70,
+                      size: 32,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${(item.progress * 100).toInt()}% • ${item.fileSize}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            GestureDetector(
+              onTap: () => _cancelSingleUpload(item),
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                  color: Colors.black54,
+                  shape: BoxShape.circle,
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: CircularProgressIndicator(
+                        value: item.progress > 0 ? item.progress : null,
+                        strokeWidth: 3.0,
+                        color: Colors.white,
+                        backgroundColor: Colors.white24,
+                      ),
+                    ),
+                    const Icon(Icons.close_rounded, color: Colors.white, size: 22),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _downloadMediaToPhone({
@@ -1405,7 +1540,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         deletedType = 'text';
       }
 
-      // ডকুমেন্ট মুছে নিচে না পাঠিয়ে ঠিক একই জায়গায় ডিলিটেড স্ট্যাটাস আপডেট করা হচ্ছে
       await doc.reference.update({
         'isDeleted': true,
         'deletedType': deletedType,
@@ -1804,55 +1938,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     overrideImagePath: hasChatBgImage ? chatImagePath : null,
                     child: Column(
                       children: [
-                        if (_isUploading)
-                          Container(
-                            decoration: BoxDecoration(
-                              color: theme.inputBarBg,
-                              border: Border(bottom: BorderSide(color: theme.inputBorderColor)),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        'আপলোড হচ্ছে${_uploadingTotalCount > 1 ? ' ($_uploadingCurrentIndex/$_uploadingTotalCount)' : ''}: $_uploadingFileName${_uploadingFileSize.isNotEmpty ? ' ($_uploadingFileSize)' : ''}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.primaryText),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${(_uploadProgress * 100).toStringAsFixed(0)}%',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: theme.accentOnSurface),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    InkWell(
-                                      onTap: _cancelUpload,
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(color: Colors.red.shade600, borderRadius: BorderRadius.circular(14)),
-                                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                                          Icon(Icons.close, size: 14, color: Colors.white),
-                                          SizedBox(width: 2),
-                                          Text('বাতিল', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
-                                        ]),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                LinearProgressIndicator(
-                                  value: _uploadProgress > 0 ? _uploadProgress : null,
-                                  color: theme.accentOnSurface,
-                                  minHeight: 4,
-                                ),
-                              ],
-                            ),
-                          ),
                         if (_isLoadingMore)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1872,7 +1957,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               final messages = snapshot.data?.docs ?? [];
                               _lastFetchedCount = messages.length;
 
-                              if (messages.isEmpty) {
+                              if (messages.isEmpty && _pendingUploads.isEmpty) {
                                 return Center(
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
@@ -1909,13 +1994,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 addRepaintBoundaries: true,
                                 cacheExtent: 600,
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-                                itemCount: messages.length,
+                                itemCount: _pendingUploads.length + messages.length,
                                 itemBuilder: (context, index) {
-                                  final doc = messages[index];
+                                  if (index < _pendingUploads.length) {
+                                    return _buildPendingUploadBubble(_pendingUploads[index], theme);
+                                  }
+
+                                  final doc = messages[index - _pendingUploads.length];
                                   final data = doc.data() as Map<String, dynamic>;
                                   final type = (data['type'] ?? 'text').toString();
 
-                                  // পুরোনো সিস্টেম নোটিফিকেশন হাইড করে রাখা হচ্ছে
                                   if (type == 'system_reaction' || type == 'system_delete_notification') {
                                     return const SizedBox.shrink();
                                   }
@@ -2264,7 +2352,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                     children: [
                                       IconButton(
                                         icon: Icon(Icons.attach_file, color: theme.accentOnSurface),
-                                        onPressed: _isUploading ? null : _pickAndSendFile,
+                                        onPressed: _pickAndSendFile,
                                       ),
                                       Expanded(
                                         child: _NativeAndroidChatInput(
