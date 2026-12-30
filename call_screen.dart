@@ -1484,7 +1484,6 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ),
       );
 
-      // ক্যামেরা দ্রুত দেখানোর জন্য ভিডিও প্রিভিউ আগে চালু করা হচ্ছে
       step = 'video';
       await engine.enableVideo();
       await engine.setVideoEncoderConfiguration(
@@ -1789,6 +1788,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     if (!_isScreenSharing) return;
     try {
       await _engine?.stopScreenCapture();
+      await Future.delayed(const Duration(milliseconds: 200));
       await _engine?.updateChannelMediaOptions(
         ChannelMediaOptions(
           clientRoleType: ClientRoleType.clientRoleBroadcaster,
@@ -1834,31 +1834,35 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     if (_engine == null) return;
 
     try {
+      // ১. প্রথমেই PiP সাপ্রেস করুন (সার্ভিস পরে চালু হবে)
       await _nativeChannel.invokeMethod('suppressPipOnce', true);
-      await _nativeChannel.invokeMethod('setScreenSharing', {'active': true});
 
-      // ১. ব্যান্ডউইথ বাঁচাতে লোকাল ক্যামেরা বন্ধ করুন
+      // ২. ব্যান্ডউইথ ও মেমোরি কনফ্লিক্ট এড়াতে লোকাল ক্যামেরা আগে পুরোপুরি বন্ধ করুন
       if (_isCameraOn) {
-        _isCameraOn = false;
+        setState(() => _isCameraOn = false);
         await _engine?.stopPreview();
         await _engine?.enableLocalVideo(false);
         await _engine?.muteLocalVideoStream(true);
+        await Future.delayed(const Duration(milliseconds: 250));
       }
 
-      // ২. হালকা ও স্মুথ স্ক্রিন শেয়ার কনফিগারেশন (মোবাইল ডেটায় আটকাবে না)
+      // ৩. Agora-র নিজস্ব স্ক্রিন ক্যাপচার আগে স্টার্ট করুন (Android 10+ MediaProjection ডায়ালগ আনবে)
       await _engine?.startScreenCapture(
         const ScreenCaptureParameters2(
           captureAudio: false,
           captureVideo: true,
           videoParams: ScreenVideoParameters(
-            dimensions: VideoDimensions(width: 720, height: 1280),
+            dimensions: VideoDimensions(width: 540, height: 960),
             frameRate: 15,
-            bitrate: 700,
+            bitrate: 500,
           ),
         ),
       );
 
-      // ৩. একবারেই চ্যানেল মিডিয়া অপশন আপডেট করুন (ডাবল কল বাদ দেওয়া হয়েছে)
+      // ৪. ক্যাপচার ইনিশিয়ালাইজ হওয়ার জন্য একটু সময় দিন, নাহলে UI থ্রেড আটকে যায়
+      await Future.delayed(const Duration(milliseconds: 400));
+
+      // ৫. এবার চ্যানেল মিডিয়া অপশন আপডেট করুন
       await _engine?.updateChannelMediaOptions(
         ChannelMediaOptions(
           clientRoleType: ClientRoleType.clientRoleBroadcaster,
@@ -1871,7 +1875,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ),
       );
 
-      // ৪. স্পিকারফোন ও মাইক্রোফোন স্ট্যাটাস নিশ্চিত করুন
+      // ৬. স্ক্রিন ক্যাপচার সফল হলে নেটিভ ফ্ল্যাগ অন করুন
+      await _nativeChannel.invokeMethod('setScreenSharing', {'active': true});
+
       await _engine?.setEnableSpeakerphone(_isSpeakerOn);
       await _engine?.muteLocalAudioStream(_isMuted);
 
