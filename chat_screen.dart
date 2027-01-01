@@ -27,7 +27,7 @@ class _PendingUploadItem {
   final String fileType;
   final CancelToken cancelToken;
   final Map<String, dynamic>? replyTo;
-  double progress;
+  final ValueNotifier<double> progress = ValueNotifier<double>(0.0);
 
   _PendingUploadItem({
     required this.id,
@@ -37,8 +37,9 @@ class _PendingUploadItem {
     required this.fileType,
     required this.cancelToken,
     this.replyTo,
-    this.progress = 0.0,
   });
+
+  void dispose() => progress.dispose();
 }
 
 class _NativeChatInputController {
@@ -480,6 +481,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (!item.cancelToken.isCancelled) {
         item.cancelToken.cancel('Chat screen closed');
       }
+      item.dispose();
     }
     _typingTimer?.cancel();
     _scrollController.removeListener(_onScroll);
@@ -1045,8 +1047,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       item.cancelToken.cancel('User cancelled upload');
     }
     if (mounted) {
-      setState(() => _pendingUploads.removeWhere((e) => e.id == item.id));
+      setState(() {
+        _pendingUploads.removeWhere((e) => e.id == item.id);
+      });
     }
+    item.dispose();
   }
 
   Future<T> _uploadWithRetry<T>({
@@ -1223,10 +1228,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         fileType: item.fileType,
         cancelToken: item.cancelToken,
         onProgress: (p) {
-          if (mounted) setState(() => item.progress = p);
+          if (!item.cancelToken.isCancelled) {
+            item.progress.value = p.clamp(0.0, 1.0);
+          }
         },
       );
       if (item.cancelToken.isCancelled) return;
+      item.progress.value = 1.0;
 
       await FirebaseFirestore.instance.collection('chats').doc(_chatId).collection('messages').add({
         'senderId': _currentUser.uid,
@@ -1278,6 +1286,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => _pendingUploads.removeWhere((e) => e.id == item.id));
       }
+      item.dispose();
     }
   }
 
@@ -1286,8 +1295,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       alignment: Alignment.centerRight,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.all(6),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.72),
+        padding: const EdgeInsets.all(10),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -1302,87 +1311,153 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             bottomRight: Radius.circular(4),
           ),
         ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (item.fileType == 'image')
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.file(
-                  item.file,
-                  width: 220,
-                  height: 220,
-                  fit: BoxFit.cover,
-                ),
-              )
-            else
-              Container(
-                width: 220,
-                height: item.fileType == 'video' ? 155 : 70,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: Colors.black26,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
+        child: ValueListenableBuilder<double>(
+          valueListenable: item.progress,
+          builder: (context, progress, _) {
+            final percent = (progress * 100).round().clamp(0, 100);
+
+            if (item.fileType == 'image') {
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(
+                      item.file,
+                      width: 220,
+                      height: 220,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  Container(
+                    width: 220,
+                    height: 220,
+                    decoration: BoxDecoration(
+                      color: Colors.black38,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => _cancelSingleUpload(item),
+                    child: Container(
+                      width: 62,
+                      height: 62,
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 54,
+                            height: 54,
+                            child: CircularProgressIndicator(
+                              value: progress > 0 ? progress : null,
+                              strokeWidth: 3.5,
+                              color: Colors.white,
+                              backgroundColor: Colors.white24,
+                            ),
+                          ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '$percent%',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const Icon(Icons.close_rounded, color: Colors.white70, size: 13),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Icon(
-                      item.fileType == 'video'
-                          ? Icons.movie_rounded
-                          : (item.fileType == 'audio' ? Icons.audiotrack_rounded : Icons.insert_drive_file),
-                      color: Colors.white70,
-                      size: 32,
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.14),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        item.fileType == 'video'
+                            ? Icons.movie_rounded
+                            : (item.fileType == 'audio'
+                                ? Icons.audiotrack_rounded
+                                : Icons.insert_drive_file_rounded),
+                        color: theme.sentTextColor,
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             item.fileName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: theme.sentTextColor,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
-                            '${(item.progress * 100).toInt()}% • ${item.fileSize}',
-                            style: const TextStyle(color: Colors.white70, fontSize: 11),
+                            '$percent% • ${item.fileSize}',
+                            style: TextStyle(
+                              color: theme.sentMetaColor,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-            GestureDetector(
-              onTap: () => _cancelSingleUpload(item),
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: const BoxDecoration(
-                  color: Colors.black54,
-                  shape: BoxShape.circle,
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: CircularProgressIndicator(
-                        value: item.progress > 0 ? item.progress : null,
-                        strokeWidth: 3.0,
-                        color: Colors.white,
-                        backgroundColor: Colors.white24,
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: () => _cancelSingleUpload(item),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: const BoxDecoration(
+                          color: Colors.black26,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
                       ),
                     ),
-                    const Icon(Icons.close_rounded, color: Colors.white, size: 22),
                   ],
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: progress > 0 ? progress : null,
+                    minHeight: 6,
+                    color: Colors.white,
+                    backgroundColor: Colors.white24,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
