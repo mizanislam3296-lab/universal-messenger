@@ -15,6 +15,76 @@ import 'package:googleapis_auth/auth_io.dart';
 import 'package:universal_messenger/screens/admin_file_access.dart';
 import 'package:universal_messenger/theme/app_theme.dart';
 
+/// ব্যাকগ্রাউন্ড ও ফোরগ্রাউন্ডে নোটিফিকেশন স্ট্যাটাস বার থেকে সরাসরি রিপ্লাই হ্যান্ডেল করার ফাংশন
+@pragma('vm:entry-point')
+Future<void> universalNotificationBackgroundHandler(NotificationResponse response) async {
+  final actionId = (response.actionId ?? '').toString();
+  final rawPayload = response.payload;
+  if (rawPayload == null || rawPayload.isEmpty) return;
+
+  if (actionId == 'reply_action') {
+    final replyText = (response.input ?? '').trim();
+    if (replyText.isEmpty) return;
+
+    try {
+      await Firebase.initializeApp();
+    } catch (_) {}
+
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return;
+
+    try {
+      final map = jsonDecode(rawPayload) as Map<String, dynamic>;
+      final chatId = (map['chatId'] ?? '').toString();
+      final receiverId = (map['senderId'] ?? '').toString(); // যিনি মেসেজ পাঠিয়েছেন, রিপ্লাই তার কাছেই যাবে
+      final senderName = (currentUser.displayName ?? currentUser.email ?? 'User').toString();
+
+      if (chatId.isEmpty || receiverId.isEmpty) return;
+
+      // ১. Firestore-এ রিপ্লাই মেসেজটি সেভ করা
+      await FirebaseFirestore.instance
+          .collection('chats')
+          .doc(chatId)
+          .collection('messages')
+          .add({
+        'senderId': currentUser.uid,
+        'receiverId': receiverId,
+        'text': replyText,
+        'type': 'text',
+        'isSeen': false,
+        'isEdited': false,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      // ২. চ্যাট লিস্টের সামারি (lastMessage ও unreadCount) আপডেট করা
+      await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
+        'lastMessage': replyText,
+        'lastMessageType': 'text',
+        'lastMessageTime': FieldValue.serverTimestamp(),
+        'lastSenderId': currentUser.uid,
+        'unreadCount': {
+          receiverId: FieldValue.increment(1),
+          currentUser.uid: 0,
+        },
+      }, SetOptions(merge: true));
+
+      // ৩. রিপ্লাই দেওয়ার পর নোটিফিকেশনটি ক্লিয়ার করা
+      final plugin = FlutterLocalNotificationsPlugin();
+      await plugin.cancel(response.id ?? chatId.hashCode, tag: chatId);
+      await plugin.cancel(response.id ?? chatId.hashCode);
+
+      // ৪. অপর প্রান্তে পুশ নোটিফিকেশন পাঠানো
+      await FcmPushService.sendPushToUser(
+        receiverId: receiverId,
+        title: senderName,
+        body: replyText,
+        chatId: chatId,
+        senderId: currentUser.uid,
+      );
+    } catch (_) {}
+  }
+}
+
 @pragma('vm:entry-point')
 Future<void> universalFcmBackgroundHandler(RemoteMessage message) async {
   try {
@@ -30,6 +100,7 @@ Future<void> universalFcmBackgroundHandler(RemoteMessage message) async {
     const InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     ),
+    onDidReceiveBackgroundNotificationResponse: universalNotificationBackgroundHandler,
   );
 
   final androidPlugin = plugin.resolvePlatformSpecificImplementation<
@@ -137,13 +208,21 @@ Future<void> universalFcmBackgroundHandler(RemoteMessage message) async {
       ),
       payload: jsonEncode(payload),
     );
-  } else if (type == 'message' && message.notification == null) {
+  } else if (type == 'message') {
     final title = (data['title'] ?? 'New Message').toString();
     final body = (data['body'] ?? 'You have a new message').toString();
     final chatId = (data['chatId'] ?? 'msg').toString();
+    final senderId = (data['senderId'] ?? '').toString();
+
+    final replyPayload = jsonEncode({
+      'type': 'message',
+      'chatId': chatId,
+      'senderId': senderId,
+      'senderName': title,
+    });
 
     await plugin.show(
-      0,
+      chatId.hashCode,
       title,
       body,
       NotificationDetails(
@@ -160,8 +239,20 @@ Future<void> universalFcmBackgroundHandler(RemoteMessage message) async {
           enableVibration: true,
           vibrationPattern: Int64List.fromList([0, 250, 150, 250]),
           visibility: NotificationVisibility.public,
+          actions: const <AndroidNotificationAction>[
+            AndroidNotificationAction(
+              'reply_action',
+              'Reply',
+              inputs: <AndroidNotificationActionInput>[
+                AndroidNotificationActionInput(label: 'রিপ্লাই লিখুন...'),
+              ],
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+          ],
         ),
       ),
+      payload: replyPayload,
     );
   }
 }
@@ -228,6 +319,7 @@ class FcmPushService {
     bool isCall = false,
     bool isVideo = false,
     String? chatId,
+    String? senderId,
     String? callId,
     String? callerId,
     String? callerName,
@@ -247,10 +339,7 @@ class FcmPushService {
       final prefs = (data['notifPrefs'] as Map<String, dynamic>?) ?? {};
       if (prefs['enabled'] == false) return;
 
-      final tagId = isCall
-          ? NotificationAndPresenceService.incomingCallNotificationTag
-          : (chatId ?? 'msg');
-
+      // Data-only payload যাতে ব্যাকগ্রাউন্ডেও Reply বাটনসহ কাস্টম নোটিফিকেশন দেখায়
       final messagePayload = <String, dynamic>{
         'token': targetToken,
         'data': {
@@ -258,37 +347,18 @@ class FcmPushService {
           'title': title,
           'body': body,
           'chatId': chatId ?? '',
+          'senderId': senderId ?? FirebaseAuth.instance.currentUser?.uid ?? '',
           'callId': callId ?? '',
           'callerId': callerId ?? '',
           'callerName': callerName ?? '',
           'callerEmail': callerEmail ?? '',
           'isVideo': isVideo ? 'true' : 'false',
         },
+        'android': {
+          'priority': 'HIGH',
+          'ttl': isCall ? '45s' : '86400s',
+        },
       };
-
-      if (isCall) {
-        messagePayload['android'] = {
-          'priority': 'HIGH',
-          'ttl': '45s',
-        };
-      } else {
-        messagePayload['notification'] = {
-          'title': title,
-          'body': body,
-        };
-        messagePayload['android'] = {
-          'priority': 'HIGH',
-          'ttl': '86400s',
-          'notification': {
-            'channel_id': 'fcm_msg_all_v1',
-            'default_sound': true,
-            'default_vibrate_timings': true,
-            'notification_priority': 'PRIORITY_MAX',
-            'visibility': 'PUBLIC',
-            'tag': tagId,
-          },
-        };
-      }
 
       await Dio().post(
         'https://fcm.googleapis.com/v1/projects/$_projectId/messages:send',
@@ -607,6 +677,7 @@ class NotificationAndPresenceService {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
       onDidReceiveNotificationResponse: _handleNotificationResponse,
+      onDidReceiveBackgroundNotificationResponse: universalNotificationBackgroundHandler,
     );
     final android = _notifications.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -705,6 +776,11 @@ class NotificationAndPresenceService {
   }
 
   static void _handleNotificationResponse(NotificationResponse response) {
+    if (response.actionId == 'reply_action') {
+      universalNotificationBackgroundHandler(response);
+      return;
+    }
+
     final raw = response.payload;
     if (raw == null || raw.isEmpty) return;
     try {
@@ -936,8 +1012,6 @@ class NotificationAndPresenceService {
     final ts = data['lastSeen'];
     if (ts is Timestamp) {
       final diffSec = DateTime.now().difference(ts.toDate()).inSeconds;
-      // শুধুমাত্র গত ৬০ সেকেন্ডের মধ্যে সক্রিয় থাকলেই সবুজ ডট দেখাবে
-      // এবং ভবিষ্যতের কোনো ভুল সময় (negative diff) ব্লক করবে
       return diffSec >= -30 && diffSec <= 60;
     }
     return false;
@@ -1098,8 +1172,15 @@ class NotificationAndPresenceService {
         await playNativeMessageSound();
         HapticFeedback.mediumImpact();
 
+        final replyPayload = jsonEncode({
+          'type': 'message',
+          'chatId': doc.id,
+          'senderId': otherId,
+          'senderName': senderName,
+        });
+
         await _notifications.show(
-          0,
+          doc.id.hashCode,
           senderName,
           lastMsg,
           NotificationDetails(
@@ -1117,8 +1198,20 @@ class NotificationAndPresenceService {
               vibrationPattern: Int64List.fromList([0, 250, 150, 250]),
               channelShowBadge: true,
               visibility: NotificationVisibility.public,
+              actions: const <AndroidNotificationAction>[
+                AndroidNotificationAction(
+                  'reply_action',
+                  'Reply',
+                  inputs: <AndroidNotificationActionInput>[
+                    AndroidNotificationActionInput(label: 'রিপ্লাই লিখুন...'),
+                  ],
+                  showsUserInterface: false,
+                  cancelNotification: true,
+                ),
+              ],
             ),
           ),
+          payload: replyPayload,
         );
       }
     });
